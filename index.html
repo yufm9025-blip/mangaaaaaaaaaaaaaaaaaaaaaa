@@ -3,10 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>漫畫整理與無損連續 PDF 生成器</title>
+  <title>漫畫整理・無損連續 PDF / Word 生成器</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap');
 
@@ -80,7 +81,7 @@
         <i data-lucide="upload-cloud" class="h-8 w-8"></i>
       </div>
       <h2 class="text-xl font-bold text-zinc-900">放開滑鼠即可自動上載</h2>
-      <p class="mt-2 text-sm text-zinc-600">支援一次拖入多張 JPG、PNG、WebP 漫畫圖片<br>全程原畫質保留，絕不壓縮或裁剪</p>
+      <p class="mt-2 text-sm text-zinc-600">支援一次拖入多張圖片或整個漫畫資料夾（JPG / PNG / WebP）<br>全程原畫質保留，絕不壓縮或裁剪</p>
     </div>
   </div>
 
@@ -93,7 +94,7 @@
         </div>
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h1 class="truncate text-base font-bold tracking-tight text-zinc-900 sm:text-lg">漫畫整理・無損連續 PDF</h1>
+            <h1 class="truncate text-base font-bold tracking-tight text-zinc-900 sm:text-lg">漫畫整理・無損 PDF / Word</h1>
             <span class="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
               <i data-lucide="shield-check" class="h-3.5 w-3.5"></i> 原畫質零裁剪
             </span>
@@ -103,12 +104,22 @@
       </div>
 
       <div class="flex items-center gap-2">
+        <button id="btnNextManga" type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50/80 px-3 py-2 text-sm font-medium text-amber-800 shadow-sm transition hover:bg-amber-100 active:scale-[0.99]" title="清空目前圖片與摘要並保留排版設定，快速開始下一本漫畫">
+          <i data-lucide="book-plus" class="h-4 w-4 text-amber-600"></i>
+          <span id="btnNextMangaText">換下一本</span>
+        </button>
+
         <button id="btnAddTop" type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50 active:scale-[0.99]">
           <i data-lucide="image-plus" class="h-4 w-4 text-indigo-600"></i>
           <span>新增圖片</span>
         </button>
 
-        <button id="btnGeneratePdf" type="button" disabled class="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-500">
+        <button id="btnGenerateWord" type="button" disabled class="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-500" title="生成無損原畫質 Microsoft Word (.docx) 檔案">
+          <i data-lucide="file-type-2" class="h-4 w-4"></i>
+          <span id="btnGenerateWordText">生成 Word</span>
+        </button>
+
+        <button id="btnGeneratePdf" type="button" disabled class="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-500" title="生成無損連續無分頁 PDF 檔案">
           <i data-lucide="file-down" class="h-4 w-4"></i>
           <span id="btnGenerateText">生成連續 PDF</span>
         </button>
@@ -122,6 +133,25 @@
           <div id="progressBarFill" class="h-full w-0 rounded-full bg-indigo-600 transition-all duration-150"></div>
         </div>
         <span id="progressText" class="shrink-0 text-xs font-semibold text-indigo-700">準備中...</span>
+      </div>
+    </div>
+
+    <!-- Post-export quick banner for switching to next manga -->
+    <div id="nextMangaBanner" class="hidden border-t border-emerald-200 bg-emerald-50/90 px-4 py-2 sm:px-6">
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-xs font-medium text-emerald-900">
+          <i data-lucide="check-circle-2" class="h-4 w-4 text-emerald-600 shrink-0"></i>
+          <span id="nextMangaBannerText">這本漫畫已完成匯出！</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnBannerNextManga" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700">
+            <i data-lucide="arrow-right-circle" class="h-3.5 w-3.5"></i>
+            <span>立即換下一本漫畫</span>
+          </button>
+          <button id="btnDismissBanner" type="button" class="rounded-lg p-1 text-emerald-700 transition hover:bg-emerald-100" title="關閉提示">
+            <i data-lucide="x" class="h-3.5 w-3.5"></i>
+          </button>
+        </div>
       </div>
     </div>
   </header>
@@ -187,6 +217,15 @@
                 </select>
               </div>
             </div>
+
+            <!-- Live compact mini-preview -->
+            <div id="summaryMiniPreviewWrap" class="hidden pt-1">
+              <div class="mb-1 flex items-center justify-between text-[11px] text-zinc-500">
+                <span>第一頁頂部實際外觀預覽</span>
+                <span class="text-emerald-600 font-medium">緊貼內容無多餘留白</span>
+              </div>
+              <div id="summaryMiniPreview" class="overflow-hidden rounded-lg border border-zinc-200 shadow-xs"></div>
+            </div>
           </div>
         </section>
 
@@ -204,10 +243,10 @@
 
           <!-- Output filename -->
           <div>
-            <label for="pdfFileName" class="mb-1 block text-xs font-medium text-zinc-700">輸出 PDF 檔名</label>
+            <label for="pdfFileName" class="mb-1 block text-xs font-medium text-zinc-700">輸出檔名（PDF / Word 共用）</label>
             <div class="flex items-center rounded-xl border border-zinc-300 bg-zinc-50/50 focus-within:border-indigo-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-500/20">
               <input id="pdfFileName" type="text" value="漫畫合集" class="w-full bg-transparent px-3 py-2 text-sm text-zinc-900 focus:outline-none" />
-              <span class="pr-3 text-xs font-semibold text-zinc-400">.pdf</span>
+              <span class="pr-3 text-xs font-semibold text-zinc-400 whitespace-nowrap shrink-0">.pdf / .docx</span>
             </div>
           </div>
 
@@ -292,6 +331,13 @@
 
           <!-- Utility Actions -->
           <div class="flex flex-wrap items-center gap-1.5">
+            <div class="inline-flex items-center overflow-hidden rounded-lg border border-zinc-200 bg-white focus-within:border-red-400 focus-within:ring-2 focus-within:ring-red-500/15">
+              <input id="deletePageInput" type="text" disabled placeholder="頁碼 如 3 或 5-7" class="w-28 bg-transparent px-2 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400 focus:outline-none disabled:bg-zinc-50 disabled:cursor-not-allowed" title="輸入要刪除的頁碼（支援單頁如 3，或多頁如 2, 5-7）" />
+              <button id="btnDeleteByNum" type="button" disabled class="inline-flex items-center gap-1 border-l border-zinc-200 bg-red-50/70 px-2.5 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-100 disabled:opacity-40 disabled:cursor-not-allowed" title="刪除輸入的指定頁碼">
+                <i data-lucide="eraser" class="h-3.5 w-3.5"></i>
+                <span>刪指定頁</span>
+              </button>
+            </div>
             <button id="btnSortName" type="button" disabled class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed" title="按檔名數字順序自動排列 (如 1, 2, 10)">
               <i data-lucide="arrow-down-0-1" class="h-3.5 w-3.5"></i>
               <span>檔名排序</span>
@@ -314,7 +360,7 @@
           </div>
           <h3 class="text-base font-bold text-zinc-900">直接拖拉漫畫圖片到這裡（或網頁任何位置）</h3>
           <p class="mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500">
-            支援一次多選上載 JPG、PNG、WebP、BMP、GIF，亦支援按 <kbd class="rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-700">Ctrl+V</kbd> 直接貼上剪貼簿圖片。<br>所有處理均在瀏覽器本機完成，圖片不會上傳至任何伺服器。
+            支援一次多選上載或直接拖入整個漫畫資料夾（JPG、PNG、WebP、BMP、GIF），亦支援按 <kbd class="rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-700">Ctrl+V</kbd> 貼上剪貼簿圖片。<br>所有處理均在瀏覽器本機完成，圖片不會上傳至任何伺服器。
           </p>
           <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button id="btnSelectFiles" type="button" class="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700">
@@ -368,11 +414,17 @@
   <!-- Image Lightbox Modal -->
   <div id="lightboxModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
     <div class="relative flex max-h-[92vh] max-w-4xl flex-col items-center">
-      <div class="mb-2 flex w-full items-center justify-between gap-4 text-white">
+      <div class="mb-2 flex w-full items-center justify-between gap-3 text-white">
         <span id="lightboxCaption" class="truncate text-sm font-medium"></span>
-        <button id="btnCloseLightbox" type="button" class="rounded-lg bg-white/15 p-1.5 text-white transition hover:bg-white/25">
-          <i data-lucide="x" class="h-5 w-5"></i>
-        </button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="btnDeleteLightbox" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-red-600/90 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-600">
+            <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+            <span>刪除此頁</span>
+          </button>
+          <button id="btnCloseLightbox" type="button" class="rounded-lg bg-white/15 p-1.5 text-white transition hover:bg-white/25">
+            <i data-lucide="x" class="h-5 w-5"></i>
+          </button>
+        </div>
       </div>
       <img id="lightboxImg" src="" alt="原圖預覽" class="max-h-[82vh] max-w-full rounded-lg object-contain shadow-2xl" />
     </div>
@@ -392,6 +444,11 @@
         draggedId: null,
         clearConfirmTimer: null,
         clearArmed: false,
+        nextConfirmTimer: null,
+        nextArmed: false,
+        exportedCurrentBatch: false,
+        completedBooksCount: 0,
+        lastDeletedBatch: null, // { items: [{ index, page }], timer }
         isGenerating: false,
         summary: {
           enabled: true,
@@ -417,7 +474,15 @@
       const el = {
         globalDropOverlay: document.getElementById('globalDropOverlay'),
         headerStats: document.getElementById('headerStats'),
+        btnNextManga: document.getElementById('btnNextManga'),
+        btnNextMangaText: document.getElementById('btnNextMangaText'),
+        nextMangaBanner: document.getElementById('nextMangaBanner'),
+        nextMangaBannerText: document.getElementById('nextMangaBannerText'),
+        btnBannerNextManga: document.getElementById('btnBannerNextManga'),
+        btnDismissBanner: document.getElementById('btnDismissBanner'),
         btnAddTop: document.getElementById('btnAddTop'),
+        btnGenerateWord: document.getElementById('btnGenerateWord'),
+        btnGenerateWordText: document.getElementById('btnGenerateWordText'),
         btnGeneratePdf: document.getElementById('btnGeneratePdf'),
         btnGenerateText: document.getElementById('btnGenerateText'),
         progressBarWrap: document.getElementById('progressBarWrap'),
@@ -433,6 +498,8 @@
         summaryCharCount: document.getElementById('summaryCharCount'),
         summaryTheme: document.getElementById('summaryTheme'),
         summaryCompactness: document.getElementById('summaryCompactness'),
+        summaryMiniPreviewWrap: document.getElementById('summaryMiniPreviewWrap'),
+        summaryMiniPreview: document.getElementById('summaryMiniPreview'),
 
         pdfFileName: document.getElementById('pdfFileName'),
         alignWidthToggle: document.getElementById('alignWidthToggle'),
@@ -447,6 +514,8 @@
 
         tabGrid: document.getElementById('tabGrid'),
         tabPreview: document.getElementById('tabPreview'),
+        deletePageInput: document.getElementById('deletePageInput'),
+        btnDeleteByNum: document.getElementById('btnDeleteByNum'),
         btnSortName: document.getElementById('btnSortName'),
         btnReverse: document.getElementById('btnReverse'),
         btnClearAll: document.getElementById('btnClearAll'),
@@ -469,6 +538,7 @@
         lightboxModal: document.getElementById('lightboxModal'),
         lightboxImg: document.getElementById('lightboxImg'),
         lightboxCaption: document.getElementById('lightboxCaption'),
+        btnDeleteLightbox: document.getElementById('btnDeleteLightbox'),
         btnCloseLightbox: document.getElementById('btnCloseLightbox'),
 
         toastContainer: document.getElementById('toastContainer'),
@@ -491,7 +561,7 @@
         return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
       }
 
-      function showToast(message, type = 'info') {
+      function showToast(message, type = 'info', action = null) {
         const colors = {
           info: 'bg-zinc-900 text-white',
           success: 'bg-emerald-600 text-white',
@@ -499,14 +569,87 @@
           warn: 'bg-amber-600 text-white',
         };
         const toast = document.createElement('div');
-        toast.className = `toast-enter pointer-events-auto flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-medium shadow-lg ${colors[type] || colors.info}`;
-        toast.textContent = message;
+        toast.className = `toast-enter pointer-events-auto flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-xs font-medium shadow-lg ${colors[type] || colors.info}`;
+        const span = document.createElement('span');
+        span.textContent = message;
+        toast.appendChild(span);
+
+        if (action && action.label && typeof action.onClick === 'function') {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-semibold text-white transition hover:bg-white/30';
+          btn.textContent = action.label;
+          btn.addEventListener('click', () => {
+            action.onClick();
+            toast.remove();
+          });
+          toast.appendChild(btn);
+        }
+
         el.toastContainer.appendChild(toast);
+        const duration = action ? 5500 : 3200;
         setTimeout(() => {
           toast.style.opacity = '0';
           toast.style.transition = 'opacity 0.25s ease';
           setTimeout(() => toast.remove(), 260);
-        }, 3200);
+        }, duration);
+      }
+
+      function purgeLastDeletedBatch() {
+        if (!state.lastDeletedBatch) return;
+        clearTimeout(state.lastDeletedBatch.timer);
+        state.lastDeletedBatch.items.forEach(entry => {
+          if (entry.page?.objectUrl) URL.revokeObjectURL(entry.page.objectUrl);
+        });
+        state.lastDeletedBatch = null;
+      }
+
+      function deletePagesByIndices(indices) {
+        if (state.isGenerating || !indices || indices.length === 0) return;
+        const uniqueSortedDesc = Array.from(new Set(indices))
+          .filter(i => i >= 0 && i < state.pages.length)
+          .sort((a, b) => b - a);
+        if (uniqueSortedDesc.length === 0) return;
+
+        // Release any previously buffered undo batch before buffering new one
+        purgeLastDeletedBatch();
+
+        const removed = [];
+        for (const idx of uniqueSortedDesc) {
+          const [page] = state.pages.splice(idx, 1);
+          if (page) removed.push({ index: idx, page });
+        }
+        // Sort ascending by original index so undo restores exact positions
+        removed.sort((a, b) => a.index - b.index);
+
+        const timer = setTimeout(() => {
+          purgeLastDeletedBatch();
+        }, 6000);
+
+        state.lastDeletedBatch = { items: removed, timer };
+        state.exportedCurrentBatch = false;
+        renderAll();
+
+        const label = removed.length === 1
+          ? `已刪除第 ${removed[0].index + 1} 頁`
+          : `已刪除 ${removed.length} 頁`;
+
+        showToast(label, 'info', {
+          label: '復原',
+          onClick: () => {
+            if (!state.lastDeletedBatch) return;
+            clearTimeout(state.lastDeletedBatch.timer);
+            const toRestore = state.lastDeletedBatch.items;
+            state.lastDeletedBatch = null;
+            for (const entry of toRestore) {
+              const targetIdx = Math.min(entry.index, state.pages.length);
+              state.pages.splice(targetIdx, 0, entry.page);
+            }
+            state.exportedCurrentBatch = false;
+            renderAll();
+            showToast(`已復原 ${toRestore.length} 頁`, 'success');
+          }
+        });
       }
 
       function savePrefs() {
@@ -585,12 +728,13 @@
         let skipped = 0;
 
         for (const file of files) {
+          let objectUrl = null;
           try {
-            const arrayBuffer = await file.arrayBuffer();
-            const rawBytes = new Uint8Array(arrayBuffer);
-            const objectUrl = URL.createObjectURL(file);
+            const headerBuf = await file.slice(0, 12).arrayBuffer();
+            const headerBytes = new Uint8Array(headerBuf);
+            objectUrl = URL.createObjectURL(file);
             const { width, height } = await getImageDimensions(objectUrl);
-            const fmt = detectImageFormat(rawBytes, file.type);
+            const fmt = detectImageFormat(headerBytes, file.type);
 
             newItems.push({
               id: uid(),
@@ -602,9 +746,10 @@
               width,
               height,
               objectUrl,
-              rawBytes,
+              file,
             });
           } catch (_) {
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
             skipped++;
           }
         }
@@ -615,12 +760,49 @@
           } else {
             state.pages.push(...newItems);
           }
+          state.exportedCurrentBatch = false;
+          el.nextMangaBanner.classList.add('hidden');
           renderAll();
           showToast(`已無損加入 ${newItems.length} 張漫畫圖片`, 'success');
         }
         if (skipped > 0) {
           showToast(`有 ${skipped} 個檔案無法解碼為圖片，已略過`, 'warn');
         }
+      }
+
+      async function collectFilesFromDataTransfer(dataTransfer) {
+        const items = dataTransfer?.items;
+        if (!items || !items.length || typeof items[0].webkitGetAsEntry !== 'function') {
+          return { files: Array.from(dataTransfer?.files || []), folderName: null };
+        }
+        const collected = [];
+        async function traverseEntry(entry) {
+          if (!entry) return;
+          if (entry.isFile) {
+            const file = await new Promise((resolve) => entry.file(resolve, () => resolve(null)));
+            if (file) collected.push(file);
+          } else if (entry.isDirectory) {
+            const reader = entry.createReader();
+            const readBatch = () => new Promise((resolve) => reader.readEntries(resolve, () => resolve([])));
+            let entries = await readBatch();
+            while (entries.length > 0) {
+              for (const child of entries) {
+                await traverseEntry(child);
+              }
+              entries = await readBatch();
+            }
+          }
+        }
+        const roots = [];
+        for (const item of items) {
+          const entry = item.webkitGetAsEntry();
+          if (entry) roots.push(entry);
+        }
+        const folderName = (roots.length === 1 && roots[0].isDirectory) ? roots[0].name : null;
+        for (const root of roots) {
+          await traverseEntry(root);
+        }
+        return { files: collected, folderName };
       }
 
       // ==================== Demo Pages Generator (Lossless PNG) ====================
@@ -1064,12 +1246,18 @@
 
         state.isGenerating = true;
         el.btnGeneratePdf.disabled = true;
+        el.btnGenerateWord.disabled = true;
+        el.btnNextManga.disabled = true;
+        el.btnClearAll.disabled = true;
+        el.deletePageInput.disabled = true;
+        el.btnDeleteByNum.disabled = true;
+        el.btnBannerNextManga.disabled = true;
         el.btnGenerateText.textContent = '生成中...';
         el.progressBarWrap.classList.remove('hidden');
         updateProgress(5, '正在準備無損文件...');
 
         try {
-          const { PDFDocument } = PDFLib;
+          const { PDFDocument, PDFName, PDFNumber } = PDFLib;
           const pdfDoc = await PDFDocument.create();
 
           const targetWidthPt = computeTargetWidthPt();
@@ -1101,10 +1289,21 @@
             await new Promise(r => setTimeout(r, 0));
 
             let embedded;
+            const fileBytes = new Uint8Array(await p.file.arrayBuffer());
             if (p.format === 'jpg') {
-              embedded = await pdfDoc.embedJpg(p.rawBytes);
+              try {
+                embedded = await pdfDoc.embedJpg(fileBytes);
+              } catch (_) {
+                const pngBytes = await convertToLosslessPngBytes(p.objectUrl, p.width, p.height);
+                embedded = await pdfDoc.embedPng(pngBytes);
+              }
             } else if (p.format === 'png') {
-              embedded = await pdfDoc.embedPng(p.rawBytes);
+              try {
+                embedded = await pdfDoc.embedPng(fileBytes);
+              } catch (_) {
+                const pngBytes = await convertToLosslessPngBytes(p.objectUrl, p.width, p.height);
+                embedded = await pdfDoc.embedPng(pngBytes);
+              }
             } else {
               const pngBytes = await convertToLosslessPngBytes(p.objectUrl, p.width, p.height);
               embedded = await pdfDoc.embedPng(pngBytes);
@@ -1117,7 +1316,12 @@
           await new Promise(r => setTimeout(r, 0));
 
           for (const strip of plan.strips) {
-            const page = pdfDoc.addPage([strip.width, strip.height]);
+            // If a single ultra-tall webtoon image exceeds 14,000pt, apply PDF UserUnit scaling to prevent clipping
+            const userUnit = strip.height > MAX_PDF_PAGE_PT ? Math.ceil((strip.height / MAX_PDF_PAGE_PT) * 100) / 100 : 1;
+            const page = pdfDoc.addPage([strip.width / userUnit, strip.height / userUnit]);
+            if (userUnit > 1) {
+              page.node.set(PDFName.of('UserUnit'), PDFNumber.of(userUnit));
+            }
             let currentTopY = strip.height;
 
             for (let idx = 0; idx < strip.items.length; idx++) {
@@ -1126,19 +1330,19 @@
 
               if (item.kind === 'summary' && embeddedSummary) {
                 page.drawImage(embeddedSummary, {
-                  x: item.x,
-                  y: drawY,
-                  width: item.drawWidth,
-                  height: item.drawHeight,
+                  x: item.x / userUnit,
+                  y: drawY / userUnit,
+                  width: item.drawWidth / userUnit,
+                  height: item.drawHeight / userUnit,
                 });
               } else if (item.kind === 'image') {
                 const imgObj = embeddedMap.get(item.page.id);
                 if (imgObj) {
                   page.drawImage(imgObj, {
-                    x: item.x,
-                    y: drawY,
-                    width: item.drawWidth,
-                    height: item.drawHeight,
+                    x: item.x / userUnit,
+                    y: drawY / userUnit,
+                    width: item.drawWidth / userUnit,
+                    height: item.drawHeight / userUnit,
                   });
                 }
               }
@@ -1163,6 +1367,12 @@
           a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 10000);
 
+          state.exportedCurrentBatch = true;
+          state.completedBooksCount += 1;
+          el.nextMangaBannerText.textContent = `「${safeName}.pdf」已完成匯出（本次已整理 ${state.completedBooksCount} 本）！`;
+          el.nextMangaBanner.classList.remove('hidden');
+          lucide.createIcons();
+
           updateProgress(100, '完成！已開始下載');
           showToast(`已成功生成「${safeName}.pdf」（${formatBytes(pdfBytes.byteLength)}，共 ${plan.strips.length} 段無縫長卷）`, 'success');
         } catch (err) {
@@ -1171,7 +1381,320 @@
         } finally {
           state.isGenerating = false;
           el.btnGeneratePdf.disabled = state.pages.length === 0;
+          el.btnGenerateWord.disabled = state.pages.length === 0;
+          el.btnNextManga.disabled = false;
+          el.btnClearAll.disabled = state.pages.length === 0;
+          el.deletePageInput.disabled = state.pages.length === 0;
+          el.btnDeleteByNum.disabled = state.pages.length === 0;
+          el.btnBannerNextManga.disabled = false;
           el.btnGenerateText.textContent = '生成連續 PDF';
+          setTimeout(() => {
+            el.progressBarWrap.classList.add('hidden');
+            el.progressBarFill.style.width = '0%';
+          }, 1200);
+        }
+      }
+
+      // ==================== Lossless Word (.docx) Generator ====================
+      function escapeXml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&apos;');
+      }
+
+      function hexNoHash(hex) {
+        return String(hex || '#ffffff').replace('#', '').toUpperCase();
+      }
+
+      async function generateWord() {
+        if (state.isGenerating) return;
+        if (state.pages.length === 0) {
+          showToast('請先加入至少一張漫畫圖片', 'warn');
+          return;
+        }
+        if (typeof JSZip === 'undefined') {
+          showToast('Word 生成引擎尚未載入完成，請檢查網絡連線後再試', 'error');
+          return;
+        }
+
+        state.isGenerating = true;
+        el.btnGeneratePdf.disabled = true;
+        el.btnGenerateWord.disabled = true;
+        el.btnNextManga.disabled = true;
+        el.btnClearAll.disabled = true;
+        el.deletePageInput.disabled = true;
+        el.btnDeleteByNum.disabled = true;
+        el.btnBannerNextManga.disabled = true;
+        el.btnGenerateWordText.textContent = '生成中...';
+        el.progressBarWrap.classList.remove('hidden');
+        updateProgress(5, '正在準備無損 Word 文件...');
+
+        try {
+          const zip = new JSZip();
+
+          // A4 width with ultra-compact margins (180 twips ≈ 3.2mm) to maximize image width & minimize whitespace
+          const PAGE_W_TWIPS = 11906;
+          const MARGIN_TWIPS = 180;
+          const CONTENT_W_TWIPS = PAGE_W_TWIPS - MARGIN_TWIPS * 2; // 11546 twips (~577.3pt)
+          const TWIP_TO_EMU = 635;
+          const CONTENT_W_EMU = CONTENT_W_TWIPS * TWIP_TO_EMU;
+          const gapPt = Number(state.settings.gapPt) || 0;
+          const gapTwips = Math.round(gapPt * 20);
+
+          // Ensure Summary Box + first manga image fit together on Page 1 without leaving huge blank whitespace (Word max 22in = 31680 twips)
+          let estSummaryTwips = 0;
+          if (hasActiveSummary()) {
+            const titleStr = state.summary.title.trim();
+            const bodyStr = state.summary.body.trim();
+            const titleRows = titleStr ? titleStr.split(/\r?\n/).reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 32)), 0) : 0;
+            const bodyRows = bodyStr ? bodyStr.split(/\r?\n/).reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 42)), 0) : 0;
+            estSummaryTwips = 420 + titleRows * 380 + bodyRows * 300 + gapTwips;
+          }
+          const firstPage = state.pages[0];
+          const firstImgTwips = firstPage ? Math.round(CONTENT_W_TWIPS * (firstPage.height / firstPage.width)) : 0;
+          const minNeededPageH = hasActiveSummary() ? (firstImgTwips + estSummaryTwips + MARGIN_TWIPS * 2 + 240) : 16838;
+          const PAGE_H_TWIPS = Math.min(31680, Math.max(16838, minNeededPageH));
+          const CONTENT_H_TWIPS = PAGE_H_TWIPS - MARGIN_TWIPS * 2;
+          const CONTENT_H_EMU = CONTENT_H_TWIPS * TWIP_TO_EMU;
+
+          const rels = [];
+          const bodyParts = [];
+          const usedExts = new Set();
+
+          // 1. Compact editable native Word Summary Box at top of Page 1
+          if (hasActiveSummary()) {
+            updateProgress(10, '正在建立可編輯首頁摘要方塊...');
+            const palette = getSummaryThemePalette(state.summary.theme);
+            const tight = state.summary.compactness === 'tight';
+            const padV = tight ? 90 : 140;
+            const padH = tight ? 140 : 200;
+            const fontXml = '<w:rFonts w:ascii="Noto Sans TC" w:hAnsi="Noto Sans TC" w:eastAsia="Noto Sans TC" w:cs="Noto Sans TC"/>';
+            const cellParagraphs = [];
+
+            const titleText = state.summary.title.trim();
+            const bodyText = state.summary.body.trim();
+
+            if (titleText) {
+              const titleLines = titleText.replace(/\r\n/g, '\n').split('\n');
+              titleLines.forEach((line, idx) => {
+                const afterSp = (idx === titleLines.length - 1 && bodyText) ? (tight ? 60 : 100) : 20;
+                cellParagraphs.push(
+                  `<w:p><w:pPr><w:spacing w:before="0" w:after="${afterSp}" w:line="276" w:lineRule="auto"/></w:pPr>` +
+                  `<w:r><w:rPr>${fontXml}<w:b/><w:color w:val="${hexNoHash(palette.title)}"/><w:sz w:val="${tight ? 26 : 30}"/><w:szCs w:val="${tight ? 26 : 30}"/></w:rPr>` +
+                  `<w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`
+                );
+              });
+            }
+
+            if (bodyText) {
+              const bodyLines = bodyText.replace(/\r\n/g, '\n').split('\n');
+              bodyLines.forEach((line, idx) => {
+                const afterSp = idx === bodyLines.length - 1 ? 0 : 30;
+                cellParagraphs.push(
+                  `<w:p><w:pPr><w:spacing w:before="0" w:after="${afterSp}" w:line="276" w:lineRule="auto"/></w:pPr>` +
+                  `<w:r><w:rPr>${fontXml}<w:color w:val="${hexNoHash(palette.body)}"/><w:sz w:val="${tight ? 20 : 22}"/><w:szCs w:val="${tight ? 20 : 22}"/></w:rPr>` +
+                  `<w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`
+                );
+              });
+            }
+
+            const borderHex = hexNoHash(palette.border);
+            const accentHex = hexNoHash(palette.accent);
+            const bgHex = hexNoHash(palette.bg);
+
+            bodyParts.push(
+              `<w:tbl>` +
+              `<w:tblPr>` +
+              `<w:tblW w:w="${CONTENT_W_TWIPS}" w:type="dxa"/>` +
+              `<w:jc w:val="center"/>` +
+              `<w:tblBorders>` +
+              `<w:top w:val="single" w:sz="6" w:space="0" w:color="${borderHex}"/>` +
+              `<w:left w:val="single" w:sz="24" w:space="0" w:color="${accentHex}"/>` +
+              `<w:bottom w:val="single" w:sz="6" w:space="0" w:color="${borderHex}"/>` +
+              `<w:right w:val="single" w:sz="6" w:space="0" w:color="${borderHex}"/>` +
+              `</w:tblBorders>` +
+              `<w:tblCellMar>` +
+              `<w:top w:w="${padV}" w:type="dxa"/><w:left w:w="${padH}" w:type="dxa"/>` +
+              `<w:bottom w:w="${padV}" w:type="dxa"/><w:right w:w="${padH}" w:type="dxa"/>` +
+              `</w:tblCellMar>` +
+              `</w:tblPr>` +
+              `<w:tblGrid><w:gridCol w:w="${CONTENT_W_TWIPS}"/></w:tblGrid>` +
+              `<w:tr><w:tc><w:tcPr><w:tcW w:w="${CONTENT_W_TWIPS}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${bgHex}"/></w:tcPr>` +
+              cellParagraphs.join('') +
+              `</w:tc></w:tr></w:tbl>`
+            );
+
+            // Tiny spacer paragraph only if gap > 0 (otherwise Word table flows right into first image)
+            if (gapTwips > 0) {
+              bodyParts.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="${gapTwips}" w:line="20" w:lineRule="exact"/></w:pPr></w:p>`);
+            }
+          }
+
+          // 2. Embed all manga images losslessly into word/media/ with STORE (no re-compression)
+          const total = state.pages.length;
+          const maxOrigW = Math.max(...state.pages.map(p => p.width));
+
+          for (let i = 0; i < total; i++) {
+            const p = state.pages[i];
+            const pct = 15 + Math.round(((i + 1) / total) * 70);
+            updateProgress(pct, `正在無損寫入第 ${i + 1} / ${total} 頁到 Word（${p.name}）...`);
+            await new Promise(r => setTimeout(r, 0));
+
+            let imgBytes;
+            let ext;
+            if (p.format === 'jpg') {
+              imgBytes = new Uint8Array(await p.file.arrayBuffer());
+              ext = 'jpeg';
+            } else if (p.format === 'png') {
+              imgBytes = new Uint8Array(await p.file.arrayBuffer());
+              ext = 'png';
+            } else {
+              imgBytes = await convertToLosslessPngBytes(p.objectUrl, p.width, p.height);
+              ext = 'png';
+            }
+
+            usedExts.add(ext);
+            const mediaName = `image${i + 1}.${ext}`;
+            const rId = `rIdImg${i + 1}`;
+            zip.file(`word/media/${mediaName}`, imgBytes, { compression: 'STORE' });
+            rels.push(`<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${mediaName}"/>`);
+
+            // Compute proportional display size in EMUs (zero cropping)
+            let cx, cy;
+            if (state.settings.alignWidth) {
+              cx = CONTENT_W_EMU;
+              cy = Math.round(cx * (p.height / p.width));
+            } else {
+              const ratioToMax = Math.min(1, p.width / maxOrigW);
+              cx = Math.round(CONTENT_W_EMU * ratioToMax);
+              cy = Math.round(cx * (p.height / p.width));
+            }
+
+            // Prevent Word page bottom clipping if a single image is taller than usable A4 height
+            if (cy > CONTENT_H_EMU) {
+              const fitScale = CONTENT_H_EMU / cy;
+              cy = CONTENT_H_EMU;
+              cx = Math.round(cx * fitScale);
+            }
+
+            const docPrId = i + 1;
+            const afterSp = i < total - 1 ? gapTwips : 0;
+            const safeDesc = escapeXml(p.name);
+
+            bodyParts.push(
+              `<w:p>` +
+              `<w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="${afterSp}" w:line="240" w:lineRule="auto"/></w:pPr>` +
+              `<w:r><w:drawing>` +
+              `<wp:inline distT="0" distB="0" distL="0" distR="0">` +
+              `<wp:extent cx="${cx}" cy="${cy}"/>` +
+              `<wp:effectExtent l="0" t="0" r="0" b="0"/>` +
+              `<wp:docPr id="${docPrId}" name="MangaPage${docPrId}" descr="${safeDesc}"/>` +
+              `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
+              `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
+              `<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+              `<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+              `<pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${mediaName}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+              `<pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+              `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+              `</pic:pic></a:graphicData></a:graphic>` +
+              `</wp:inline></w:drawing></w:r></w:p>`
+            );
+          }
+
+          updateProgress(90, '正在封裝 Word (.docx) 檔案...');
+          await new Promise(r => setTimeout(r, 0));
+
+          const extTypes = Array.from(usedExts).map(ext =>
+            `<Default Extension="${ext}" ContentType="image/${ext}"/>`
+          ).join('');
+
+          const contentTypesXml =
+            `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+            `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+            `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+            `<Default Extension="xml" ContentType="application/xml"/>` +
+            extTypes +
+            `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>` +
+            `<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>` +
+            `</Types>`;
+
+          const rootRelsXml =
+            `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+            `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+            `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>` +
+            `</Relationships>`;
+
+          const docRelsXml =
+            `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+            `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+            `<Relationship Id="rIdSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>` +
+            rels.join('') +
+            `</Relationships>`;
+
+          const settingsXml =
+            `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+            `<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
+            `<w:doNotCompressPictures/>` +
+            `</w:settings>`;
+
+          const documentXml =
+            `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+            `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ` +
+            `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ` +
+            `xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">` +
+            `<w:body>` +
+            bodyParts.join('') +
+            `<w:sectPr>` +
+            `<w:pgSz w:w="${PAGE_W_TWIPS}" w:h="${PAGE_H_TWIPS}"/>` +
+            `<w:pgMar w:top="${MARGIN_TWIPS}" w:right="${MARGIN_TWIPS}" w:bottom="${MARGIN_TWIPS}" w:left="${MARGIN_TWIPS}" w:header="0" w:footer="0" w:gutter="0"/>` +
+            `</w:sectPr>` +
+            `</w:body></w:document>`;
+
+          zip.file('[Content_Types].xml', contentTypesXml);
+          zip.file('_rels/.rels', rootRelsXml);
+          zip.file('word/_rels/document.xml.rels', docRelsXml);
+          zip.file('word/settings.xml', settingsXml);
+          zip.file('word/document.xml', documentXml);
+
+          const docxBlob = await zip.generateAsync({
+            type: 'blob',
+            mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          });
+
+          const url = URL.createObjectURL(docxBlob);
+          const safeName = (state.settings.fileName.trim() || '漫畫合集').replace(/[\\/:*?"<>|]/g, '_');
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${safeName}.docx`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+          state.exportedCurrentBatch = true;
+          state.completedBooksCount += 1;
+          el.nextMangaBannerText.textContent = `「${safeName}.docx」已完成匯出（本次已整理 ${state.completedBooksCount} 本）！`;
+          el.nextMangaBanner.classList.remove('hidden');
+          lucide.createIcons();
+
+          updateProgress(100, '完成！已開始下載 Word 檔案');
+          showToast(`已成功生成「${safeName}.docx」（${formatBytes(docxBlob.size)}，100% 原畫質無損）`, 'success');
+        } catch (err) {
+          console.error(err);
+          showToast('生成 Word 時發生錯誤：' + (err?.message || '未知錯誤'), 'error');
+        } finally {
+          state.isGenerating = false;
+          el.btnGeneratePdf.disabled = state.pages.length === 0;
+          el.btnGenerateWord.disabled = state.pages.length === 0;
+          el.btnNextManga.disabled = false;
+          el.btnClearAll.disabled = state.pages.length === 0;
+          el.deletePageInput.disabled = state.pages.length === 0;
+          el.btnDeleteByNum.disabled = state.pages.length === 0;
+          el.btnBannerNextManga.disabled = false;
+          el.btnGenerateWordText.textContent = '生成 Word';
           setTimeout(() => {
             el.progressBarWrap.classList.add('hidden');
             el.progressBarFill.style.width = '0%';
@@ -1198,14 +1721,18 @@
 
         // Buttons enabled state
         el.btnGeneratePdf.disabled = count === 0 || state.isGenerating;
+        el.btnGenerateWord.disabled = count === 0 || state.isGenerating;
+        el.deletePageInput.disabled = count === 0 || state.isGenerating;
+        el.btnDeleteByNum.disabled = count === 0 || state.isGenerating;
         el.btnSortName.disabled = count < 2;
         el.btnReverse.disabled = count < 2;
-        el.btnClearAll.disabled = count === 0;
+        el.btnClearAll.disabled = count === 0 || state.isGenerating;
 
         // Summary UI state
         el.summaryFields.classList.toggle('opacity-50', !state.summary.enabled);
         el.summaryFields.classList.toggle('pointer-events-none', !state.summary.enabled);
         el.summaryCharCount.textContent = `${state.summary.body.length} 字`;
+        renderSummaryMiniPreview();
 
         // Width alignment UI state
         el.alignWidthOptions.classList.toggle('hidden', !state.settings.alignWidth);
@@ -1293,8 +1820,9 @@
                     <i data-lucide="plus" class="h-3.5 w-3.5"></i>
                   </button>
                 </div>
-                <button type="button" data-action="delete" class="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-red-50 hover:text-red-600" title="刪除此頁">
-                  <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+                <button type="button" data-action="delete" class="inline-flex h-7 items-center gap-1 rounded-lg border border-red-200 bg-red-50/70 px-2 text-[11px] font-medium text-red-600 transition hover:bg-red-600 hover:text-white hover:border-red-600" title="刪除此頁">
+                  <i data-lucide="trash-2" class="h-3 w-3"></i>
+                  <span>刪除</span>
                 </button>
               </div>
             </div>
@@ -1331,6 +1859,7 @@
             if (fromIdx !== -1 && toIdx !== -1) {
               const [moved] = state.pages.splice(fromIdx, 1);
               state.pages.splice(toIdx, 0, moved);
+              state.exportedCurrentBatch = false;
               renderAll();
             }
           });
@@ -1342,19 +1871,18 @@
             const action = btn.dataset.action;
             if (action === 'up' && index > 0) {
               [state.pages[index - 1], state.pages[index]] = [state.pages[index], state.pages[index - 1]];
+              state.exportedCurrentBatch = false;
               renderAll();
             } else if (action === 'down' && index < state.pages.length - 1) {
               [state.pages[index + 1], state.pages[index]] = [state.pages[index], state.pages[index + 1]];
+              state.exportedCurrentBatch = false;
               renderAll();
             } else if (action === 'insert') {
               state.insertAfterIndex = index;
               el.insertFileInput.value = '';
               el.insertFileInput.click();
             } else if (action === 'delete') {
-              URL.revokeObjectURL(page.objectUrl);
-              state.pages.splice(index, 1);
-              renderAll();
-              showToast(`已移除第 ${index + 1} 頁`, 'info');
+              deletePagesByIndices([index]);
             } else if (action === 'zoom') {
               openLightbox(page, index);
             }
@@ -1362,6 +1890,58 @@
 
           el.pageGrid.appendChild(card);
         });
+      }
+
+      function buildSummaryPreviewNode() {
+        const palette = getSummaryThemePalette(state.summary.theme);
+        const tight = state.summary.compactness === 'tight';
+        const wrap = document.createElement('div');
+        wrap.style.backgroundColor = state.summary.theme === 'dark' ? '#18181b' : '#ffffff';
+        wrap.style.padding = tight ? '10px 12px' : '16px 18px';
+        wrap.style.borderBottom = `1px solid ${palette.bottomLine}`;
+
+        const box = document.createElement('div');
+        box.style.backgroundColor = palette.bg;
+        box.style.border = `1px solid ${palette.border}`;
+        box.style.borderLeft = `4px solid ${palette.accent}`;
+        box.style.borderRadius = '6px';
+        box.style.padding = tight ? '8px 10px' : '12px 14px';
+
+        if (state.summary.title.trim()) {
+          const h = document.createElement('div');
+          h.textContent = state.summary.title.trim();
+          h.style.color = palette.title;
+          h.style.fontWeight = '700';
+          h.style.fontSize = tight ? '13px' : '14px';
+          h.style.lineHeight = '1.35';
+          if (state.summary.body.trim()) h.style.marginBottom = tight ? '4px' : '6px';
+          box.appendChild(h);
+        }
+
+        if (state.summary.body.trim()) {
+          const p = document.createElement('div');
+          p.textContent = state.summary.body.trim();
+          p.style.color = palette.body;
+          p.style.fontSize = tight ? '11px' : '12px';
+          p.style.lineHeight = '1.48';
+          p.style.whiteSpace = 'pre-wrap';
+          p.style.wordBreak = 'break-word';
+          box.appendChild(p);
+        }
+
+        wrap.appendChild(box);
+        return wrap;
+      }
+
+      function renderSummaryMiniPreview() {
+        const active = hasActiveSummary();
+        el.summaryMiniPreviewWrap.classList.toggle('hidden', !active);
+        if (!active) {
+          el.summaryMiniPreview.innerHTML = '';
+          return;
+        }
+        el.summaryMiniPreview.innerHTML = '';
+        el.summaryMiniPreview.appendChild(buildSummaryPreviewNode());
       }
 
       function renderContinuousPreview() {
@@ -1420,14 +2000,15 @@
           container.appendChild(wrap);
         }
 
-        // 2. Continuous aligned manga images
+        // 2. Continuous aligned manga images (with hover page badge & quick delete)
         const maxOrigW = Math.max(...state.pages.map(p => p.width));
         state.pages.forEach((page, idx) => {
           const imgWrap = document.createElement('div');
-          imgWrap.className = 'w-full flex justify-center bg-white';
+          imgWrap.className = 'group relative w-full flex justify-center bg-white';
           if (idx < state.pages.length - 1 && gapPx > 0) {
             imgWrap.style.marginBottom = `${gapPx}px`;
           }
+
           const img = document.createElement('img');
           img.src = page.objectUrl;
           img.alt = page.name;
@@ -1439,6 +2020,21 @@
             img.style.width = `${pct}%`;
           }
           imgWrap.appendChild(img);
+
+          const overlayBar = document.createElement('div');
+          overlayBar.className = 'absolute right-2.5 top-2.5 z-10 flex items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100';
+          overlayBar.innerHTML = `
+            <span class="rounded-lg bg-zinc-900/80 px-2 py-1 text-[11px] font-semibold text-white shadow-sm backdrop-blur-xs">第 ${idx + 1} 頁</span>
+            <button type="button" class="inline-flex items-center gap-1 rounded-lg bg-red-600/90 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition hover:bg-red-600" title="刪除第 ${idx + 1} 頁">
+              <i data-lucide="trash-2" class="h-3 w-3"></i>
+              <span>刪除此頁</span>
+            </button>
+          `;
+          overlayBar.querySelector('button').addEventListener('click', (e) => {
+            e.stopPropagation();
+            deletePagesByIndices([idx]);
+          });
+          imgWrap.appendChild(overlayBar);
           container.appendChild(imgWrap);
         });
       }
@@ -1451,14 +2047,17 @@
           .replace(/"/g, '&quot;');
       }
 
+      let lightboxIndex = -1;
       function openLightbox(page, index) {
+        lightboxIndex = index;
         el.lightboxImg.src = page.objectUrl;
-        el.lightboxCaption.textContent = `#${index + 1} ${page.name} (${page.width} × ${page.height} px · ${formatBytes(page.size)})`;
+        el.lightboxCaption.textContent = `#${index + 1} / ${state.pages.length} ・ ${page.name} (${page.width} × ${page.height} px · ${formatBytes(page.size)})`;
         el.lightboxModal.classList.remove('hidden');
         el.lightboxModal.classList.add('flex');
       }
 
       function closeLightbox() {
+        lightboxIndex = -1;
         el.lightboxModal.classList.add('hidden');
         el.lightboxModal.classList.remove('flex');
         el.lightboxImg.src = '';
@@ -1532,14 +2131,21 @@
         }
       });
 
-      window.addEventListener('drop', (e) => {
+      window.addEventListener('drop', async (e) => {
         if (!isFileDrag(e)) return;
         e.preventDefault();
         dragCounter = 0;
         el.globalDropOverlay.classList.add('hidden');
         el.globalDropOverlay.classList.remove('flex');
-        if (e.dataTransfer?.files?.length) {
-          addFiles(e.dataTransfer.files);
+        const wasEmpty = state.pages.length === 0;
+        const { files, folderName } = await collectFilesFromDataTransfer(e.dataTransfer);
+        if (files.length) {
+          if (wasEmpty && folderName && /^漫畫合集(_\d+)?$/.test(state.settings.fileName.trim())) {
+            state.settings.fileName = folderName;
+            el.pdfFileName.value = folderName;
+            savePrefs();
+          }
+          addFiles(files);
         }
       });
 
@@ -1567,25 +2173,31 @@
       });
       el.summaryTitle.addEventListener('input', () => {
         state.summary.title = el.summaryTitle.value;
+        state.exportedCurrentBatch = false;
         savePrefs();
+        renderSummaryMiniPreview();
         if (state.viewMode === 'preview') renderContinuousPreview();
         renderAllEstimateOnly();
       });
       el.summaryBody.addEventListener('input', () => {
         state.summary.body = el.summaryBody.value;
+        state.exportedCurrentBatch = false;
         el.summaryCharCount.textContent = `${state.summary.body.length} 字`;
         savePrefs();
+        renderSummaryMiniPreview();
         if (state.viewMode === 'preview') renderContinuousPreview();
         renderAllEstimateOnly();
       });
       el.summaryTheme.addEventListener('change', () => {
         state.summary.theme = el.summaryTheme.value;
         savePrefs();
+        renderSummaryMiniPreview();
         if (state.viewMode === 'preview') renderContinuousPreview();
       });
       el.summaryCompactness.addEventListener('change', () => {
         state.summary.compactness = el.summaryCompactness.value;
         savePrefs();
+        renderSummaryMiniPreview();
         if (state.viewMode === 'preview') renderContinuousPreview();
       });
 
@@ -1653,15 +2265,69 @@
         renderContinuousPreview();
       });
 
+      // Delete by specific page number or range (e.g. "3" or "2, 5-7")
+      function handleDeleteByNumber() {
+        const raw = el.deletePageInput.value.trim();
+        if (!raw) {
+          showToast('請輸入要刪除的頁碼，例如 3 或 5-7', 'warn');
+          return;
+        }
+        const total = state.pages.length;
+        const indices = [];
+        const parts = raw.split(/[,，\s]+/).filter(Boolean);
+        let invalid = false;
+
+        for (const part of parts) {
+          const rangeMatch = part.match(/^(\d+)\s*[-~～]\s*(\d+)$/);
+          if (rangeMatch) {
+            const start = parseInt(rangeMatch[1], 10);
+            const end = parseInt(rangeMatch[2], 10);
+            if (start < 1 || end < 1 || start > total || end > total || start > end) {
+              invalid = true;
+              break;
+            }
+            for (let n = start; n <= end; n++) indices.push(n - 1);
+          } else if (/^\d+$/.test(part)) {
+            const n = parseInt(part, 10);
+            if (n < 1 || n > total) {
+              invalid = true;
+              break;
+            }
+            indices.push(n - 1);
+          } else {
+            invalid = true;
+            break;
+          }
+        }
+
+        if (invalid || indices.length === 0) {
+          showToast(`頁碼格式無效或超出範圍（目前共 1–${total} 頁）`, 'warn');
+          return;
+        }
+
+        el.deletePageInput.value = '';
+        deletePagesByIndices(indices);
+      }
+
+      el.btnDeleteByNum.addEventListener('click', handleDeleteByNumber);
+      el.deletePageInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleDeleteByNumber();
+        }
+      });
+
       // Sort / Reverse / Clear
       el.btnSortName.addEventListener('click', () => {
         state.pages.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+        state.exportedCurrentBatch = false;
         renderAll();
         showToast('已按檔名數字次序重新排列', 'info');
       });
 
       el.btnReverse.addEventListener('click', () => {
         state.pages.reverse();
+        state.exportedCurrentBatch = false;
         renderAll();
         showToast('已反轉頁面次序', 'info');
       });
@@ -1677,6 +2343,7 @@
             resetClearButton();
           }, 3000);
         } else {
+          purgeLastDeletedBatch();
           state.pages.forEach(p => URL.revokeObjectURL(p.objectUrl));
           state.pages = [];
           resetClearButton();
@@ -1693,16 +2360,116 @@
         el.btnClearAll.classList.add('bg-white', 'text-red-600');
       }
 
-      // Generate PDF
-      el.btnGeneratePdf.addEventListener('click', generatePdf);
+      function resetNextButton() {
+        state.nextArmed = false;
+        clearTimeout(state.nextConfirmTimer);
+        el.btnNextMangaText.textContent = '換下一本';
+        el.btnNextManga.classList.remove('bg-amber-600', 'text-white', 'border-amber-600');
+        el.btnNextManga.classList.add('bg-amber-50/80', 'text-amber-800', 'border-amber-300');
+      }
 
-      // Lightbox close
+      function getNextMangaFileName(currentName) {
+        const trimmed = (currentName || '').trim();
+        if (!trimmed) return '漫畫合集_02';
+        // Increment last number in filename while preserving leading zeros (e.g. 第01話 -> 第02話, Vol1 -> Vol2)
+        const match = trimmed.match(/^(.*?)(\d+)([^\d]*)$/);
+        if (match) {
+          const prefix = match[1];
+          const numStr = match[2];
+          const suffix = match[3];
+          const nextNum = String(parseInt(numStr, 10) + 1).padStart(numStr.length, '0');
+          return `${prefix}${nextNum}${suffix}`;
+        }
+        return `${trimmed}_02`;
+      }
+
+      function switchToNextManga() {
+        purgeLastDeletedBatch();
+        state.pages.forEach(p => URL.revokeObjectURL(p.objectUrl));
+        state.pages = [];
+        state.viewMode = 'grid';
+        state.exportedCurrentBatch = false;
+
+        // Clear per-book summary text while preserving theme, compactness & all layout settings
+        state.summary.title = '';
+        state.summary.body = '';
+        el.summaryTitle.value = '';
+        el.summaryBody.value = '';
+
+        // Auto-increment filename for seamless next volume/chapter workflow
+        const nextName = getNextMangaFileName(state.settings.fileName);
+        state.settings.fileName = nextName;
+        el.pdfFileName.value = nextName;
+
+        el.nextMangaBanner.classList.add('hidden');
+        resetClearButton();
+        resetNextButton();
+        savePrefs();
+        renderAll();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        showToast(`已切換到下一本（預設檔名：${nextName}.pdf），排版設定已保留`, 'success');
+      }
+
+      el.btnNextManga.addEventListener('click', () => {
+        if (state.isGenerating) return;
+        const hasContent = state.pages.length > 0 || state.summary.title.trim().length > 0 || state.summary.body.trim().length > 0;
+        if (!hasContent) {
+          showToast('目前已經是空白新頁面，直接拖入下一本漫畫圖片或資料夾即可', 'info');
+          return;
+        }
+        const hasUnsavedWork = (state.pages.length > 0 && !state.exportedCurrentBatch) ||
+          (state.pages.length === 0 && (state.summary.title.trim() || state.summary.body.trim()));
+        if (hasUnsavedWork && !state.nextArmed) {
+          state.nextArmed = true;
+          el.btnNextMangaText.textContent = '再按確認換下一本';
+          el.btnNextManga.classList.add('bg-amber-600', 'text-white', 'border-amber-600');
+          el.btnNextManga.classList.remove('bg-amber-50/80', 'text-amber-800', 'border-amber-300');
+          clearTimeout(state.nextConfirmTimer);
+          state.nextConfirmTimer = setTimeout(() => {
+            resetNextButton();
+          }, 3500);
+        } else {
+          switchToNextManga();
+        }
+      });
+
+      el.btnBannerNextManga.addEventListener('click', () => {
+        switchToNextManga();
+      });
+
+      el.btnDismissBanner.addEventListener('click', () => {
+        el.nextMangaBanner.classList.add('hidden');
+      });
+
+      // Generate PDF & Word
+      el.btnGeneratePdf.addEventListener('click', generatePdf);
+      el.btnGenerateWord.addEventListener('click', generateWord);
+
+      // Lightbox delete & close
+      el.btnDeleteLightbox.addEventListener('click', () => {
+        if (lightboxIndex < 0 || lightboxIndex >= state.pages.length) return;
+        const currentIdx = lightboxIndex;
+        deletePagesByIndices([currentIdx]);
+        if (state.pages.length === 0) {
+          closeLightbox();
+        } else {
+          const nextIdx = Math.min(currentIdx, state.pages.length - 1);
+          openLightbox(state.pages[nextIdx], nextIdx);
+        }
+      });
       el.btnCloseLightbox.addEventListener('click', closeLightbox);
       el.lightboxModal.addEventListener('click', (e) => {
         if (e.target === el.lightboxModal) closeLightbox();
       });
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') closeLightbox();
+        if (lightboxIndex === -1) return;
+        if (e.key === 'Escape') {
+          closeLightbox();
+        } else if (e.key === 'ArrowLeft' && lightboxIndex > 0) {
+          openLightbox(state.pages[lightboxIndex - 1], lightboxIndex - 1);
+        } else if (e.key === 'ArrowRight' && lightboxIndex < state.pages.length - 1) {
+          openLightbox(state.pages[lightboxIndex + 1], lightboxIndex + 1);
+        }
       });
 
       // ==================== Init ====================
