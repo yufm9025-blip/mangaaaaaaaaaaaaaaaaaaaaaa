@@ -1,0 +1,1731 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>漫畫整理與無損連續 PDF 生成器</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap');
+
+    :root {
+      font-family: 'Inter', 'Noto Sans TC', 'PingFang HK', 'Microsoft JhengHei', sans-serif;
+    }
+
+    body {
+      background-color: #f4f5f7;
+      color: #18181b;
+    }
+
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #d4d4d8;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #a1a1aa;
+    }
+
+    /* Drag sorting visual states */
+    .page-card.dragging {
+      opacity: 0.4;
+      transform: scale(0.97);
+    }
+    .page-card.drag-over {
+      outline: 2px solid #4f46e5;
+      outline-offset: 2px;
+      background-color: #eef2ff;
+    }
+
+    /* Seamless strip image styling */
+    .strip-img {
+      display: block;
+      width: 100%;
+      height: auto;
+      margin: 0;
+      padding: 0;
+    }
+
+    /* Toast animation */
+    @keyframes slideUpFade {
+      from {
+        opacity: 0;
+        transform: translateY(12px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .toast-enter {
+      animation: slideUpFade 0.22s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- Full-window Drag & Drop Overlay -->
+  <div id="globalDropOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-indigo-950/70 backdrop-blur-sm transition-opacity">
+    <div class="mx-4 max-w-md w-full rounded-2xl border-2 border-dashed border-indigo-300 bg-white/95 p-8 text-center shadow-2xl">
+      <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600">
+        <i data-lucide="upload-cloud" class="h-8 w-8"></i>
+      </div>
+      <h2 class="text-xl font-bold text-zinc-900">放開滑鼠即可自動上載</h2>
+      <p class="mt-2 text-sm text-zinc-600">支援一次拖入多張 JPG、PNG、WebP 漫畫圖片<br>全程原畫質保留，絕不壓縮或裁剪</p>
+    </div>
+  </div>
+
+  <!-- Top Sticky Header -->
+  <header class="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/90 backdrop-blur-md">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
+          <i data-lucide="book-open" class="h-5 w-5"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="truncate text-base font-bold tracking-tight text-zinc-900 sm:text-lg">漫畫整理・無損連續 PDF</h1>
+            <span class="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+              <i data-lucide="shield-check" class="h-3.5 w-3.5"></i> 原畫質零裁剪
+            </span>
+          </div>
+          <p id="headerStats" class="text-xs text-zinc-500">尚未載入圖片 ・ 拖放圖片到網頁任何位置即可自動上載</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btnAddTop" type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50 active:scale-[0.99]">
+          <i data-lucide="image-plus" class="h-4 w-4 text-indigo-600"></i>
+          <span>新增圖片</span>
+        </button>
+
+        <button id="btnGeneratePdf" type="button" disabled class="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-500">
+          <i data-lucide="file-down" class="h-4 w-4"></i>
+          <span id="btnGenerateText">生成連續 PDF</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Progress bar during PDF generation -->
+    <div id="progressBarWrap" class="hidden border-t border-indigo-100 bg-indigo-50/80 px-4 py-2 sm:px-6">
+      <div class="mx-auto flex max-w-7xl items-center gap-3">
+        <div class="h-2 flex-1 overflow-hidden rounded-full bg-indigo-200">
+          <div id="progressBarFill" class="h-full w-0 rounded-full bg-indigo-600 transition-all duration-150"></div>
+        </div>
+        <span id="progressText" class="shrink-0 text-xs font-semibold text-indigo-700">準備中...</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hidden File Inputs -->
+  <input id="fileInput" type="file" accept="image/*" multiple class="hidden" />
+  <input id="insertFileInput" type="file" accept="image/*" multiple class="hidden" />
+
+  <!-- Main Workspace -->
+  <main class="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6">
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+
+      <!-- Left Column: Cover Summary & PDF Settings -->
+      <aside class="space-y-5 lg:col-span-4 lg:sticky lg:top-20">
+
+        <!-- 1. 首頁摘要方塊 -->
+        <section class="rounded-2xl border border-zinc-200/90 bg-white p-4 shadow-sm sm:p-5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+                <i data-lucide="file-text" class="h-4 w-4"></i>
+              </div>
+              <div>
+                <h2 class="text-sm font-bold text-zinc-900">首頁摘要方塊</h2>
+                <p class="text-xs text-zinc-500">緊湊顯示於 PDF 第一頁最頂部</p>
+              </div>
+            </div>
+            <label class="relative inline-flex cursor-pointer items-center" title="啟用或停用首頁摘要">
+              <input id="summaryEnabled" type="checkbox" checked class="peer sr-only" />
+              <div class="h-5 w-9 rounded-full bg-zinc-200 transition peer-checked:bg-indigo-600 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-all peer-checked:after:translate-x-4"></div>
+            </label>
+          </div>
+
+          <div id="summaryFields" class="mt-4 space-y-3">
+            <div>
+              <label for="summaryTitle" class="mb-1 block text-xs font-medium text-zinc-700">標題（選填）</label>
+              <input id="summaryTitle" type="text" placeholder="例如：進擊的巨人 第 1 話 — 備註摘要" class="w-full rounded-xl border border-zinc-300 bg-zinc-50/50 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20" />
+            </div>
+
+            <div>
+              <div class="mb-1 flex items-center justify-between">
+                <label for="summaryBody" class="block text-xs font-medium text-zinc-700">摘要文字</label>
+                <span id="summaryCharCount" class="text-[11px] text-zinc-400">0 字</span>
+              </div>
+              <textarea id="summaryBody" rows="4" placeholder="輸入劇情簡介、章節重點、閱讀備註或來源記錄...&#10;方塊高度會自動緊貼文字內容，絕不會留過多空白。" class="w-full resize-y rounded-xl border border-zinc-300 bg-zinc-50/50 px-3 py-2 text-sm leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"></textarea>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label for="summaryTheme" class="mb-1 block text-xs font-medium text-zinc-700">方塊風格</label>
+                <select id="summaryTheme" class="w-full rounded-xl border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20">
+                  <option value="paper">簡約白底黑框</option>
+                  <option value="soft">淡灰卡片風格</option>
+                  <option value="warm">暖色閱讀紙</option>
+                  <option value="dark">深色質感標頭</option>
+                </select>
+              </div>
+              <div>
+                <label for="summaryCompactness" class="mb-1 block text-xs font-medium text-zinc-700">留白緊湊度</label>
+                <select id="summaryCompactness" class="w-full rounded-xl border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20">
+                  <option value="tight">極緊湊（最少留白）</option>
+                  <option value="normal">適中緊湊</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. 排版與無損輸出設定 -->
+        <section class="rounded-2xl border border-zinc-200/90 bg-white p-4 shadow-sm sm:p-5 space-y-4">
+          <div class="flex items-center gap-2">
+            <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+              <i data-lucide="sliders-horizontal" class="h-4 w-4"></i>
+            </div>
+            <div>
+              <h2 class="text-sm font-bold text-zinc-900">排版與輸出設定</h2>
+              <p class="text-xs text-zinc-500">無損嵌入原檔・連續無分頁</p>
+            </div>
+          </div>
+
+          <!-- Output filename -->
+          <div>
+            <label for="pdfFileName" class="mb-1 block text-xs font-medium text-zinc-700">輸出 PDF 檔名</label>
+            <div class="flex items-center rounded-xl border border-zinc-300 bg-zinc-50/50 focus-within:border-indigo-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-500/20">
+              <input id="pdfFileName" type="text" value="漫畫合集" class="w-full bg-transparent px-3 py-2 text-sm text-zinc-900 focus:outline-none" />
+              <span class="pr-3 text-xs font-semibold text-zinc-400">.pdf</span>
+            </div>
+          </div>
+
+          <!-- Width Alignment -->
+          <div class="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <span class="text-xs font-semibold text-zinc-800">對齊所有圖像闊度</span>
+                <p class="text-[11px] text-zinc-500">按原比例等比縮放顯示，絕不裁剪或重壓像素</p>
+              </div>
+              <label class="relative inline-flex cursor-pointer items-center shrink-0">
+                <input id="alignWidthToggle" type="checkbox" checked class="peer sr-only" />
+                <div class="h-5 w-9 rounded-full bg-zinc-300 transition peer-checked:bg-indigo-600 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-all peer-checked:after:translate-x-4"></div>
+              </label>
+            </div>
+
+            <div id="alignWidthOptions" class="space-y-2 pt-1 border-t border-zinc-200/80">
+              <select id="widthMode" class="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 focus:border-indigo-500 focus:outline-none">
+                <option value="standard">標準連續闊度 (595 pt / 推薦，單頁容納最多頁)</option>
+                <option value="max">對齊所有圖片之中最闊原圖</option>
+                <option value="min">對齊所有圖片之中最窄原圖</option>
+                <option value="custom">自訂闊度 (pt)</option>
+              </select>
+
+              <div id="customWidthWrap" class="hidden flex items-center gap-2">
+                <input id="customWidthInput" type="number" min="200" max="3000" step="10" value="700" class="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 focus:border-indigo-500 focus:outline-none" />
+                <span class="text-xs text-zinc-500 shrink-0">pt</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Continuous Mode -->
+          <div class="space-y-2">
+            <label for="layoutMode" class="block text-xs font-medium text-zinc-700">連續無分頁模式</label>
+            <select id="layoutMode" class="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20">
+              <option value="single_strip">單頁無縫長卷（連續無分頁，自動安全分段防截斷）</option>
+              <option value="seamless_pages">逐圖零邊距貼合（適合逾百頁長篇，零白邊捲動）</option>
+            </select>
+          </div>
+
+          <!-- Gap between images -->
+          <div>
+            <div class="mb-1 flex items-center justify-between">
+              <label for="imageGap" class="text-xs font-medium text-zinc-700">圖片之間間距</label>
+              <span id="imageGapVal" class="text-xs font-semibold text-indigo-600">0 pt（完全無縫）</span>
+            </div>
+            <input id="imageGap" type="range" min="0" max="16" step="2" value="0" class="w-full accent-indigo-600 cursor-pointer" />
+          </div>
+
+          <!-- Output estimate & lossless guarantee -->
+          <div class="rounded-xl bg-emerald-50/70 p-3 text-[11px] leading-relaxed text-emerald-900 ring-1 ring-inset ring-emerald-600/15">
+            <div class="flex items-center gap-1.5 font-semibold text-emerald-800">
+              <i data-lucide="sparkles" class="h-3.5 w-3.5 shrink-0"></i>
+              <span>無損畫質技術保證</span>
+            </div>
+            <p class="mt-1 text-emerald-800/90">
+              JPG/JPEG 直接寫入原始檔案位元組，PNG 直接無損寫入，WebP 等格式自動轉為無損 PNG。PDF 闊度對齊只調整顯示尺寸，<strong>不重壓像素、不裁剪邊緣</strong>。
+            </p>
+            <p id="pdfEstimateInfo" class="mt-1.5 border-t border-emerald-200/80 pt-1.5 font-medium text-emerald-900">
+              載入圖片後即時顯示預估輸出尺寸。
+            </p>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Right Column: Organizer & Seamless Preview -->
+      <section class="lg:col-span-8 space-y-4">
+
+        <!-- Toolbar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-200/90 bg-white px-4 py-3 shadow-sm">
+          <!-- View Mode Tabs -->
+          <div class="inline-flex rounded-xl bg-zinc-100 p-1">
+            <button id="tabGrid" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-zinc-900 shadow-sm transition">
+              <i data-lucide="layout-grid" class="h-3.5 w-3.5"></i>
+              <span>網格整理</span>
+            </button>
+            <button id="tabPreview" type="button" class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:text-zinc-900">
+              <i data-lucide="scroll-text" class="h-3.5 w-3.5"></i>
+              <span>連續長卷預覽</span>
+            </button>
+          </div>
+
+          <!-- Utility Actions -->
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btnSortName" type="button" disabled class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed" title="按檔名數字順序自動排列 (如 1, 2, 10)">
+              <i data-lucide="arrow-down-0-1" class="h-3.5 w-3.5"></i>
+              <span>檔名排序</span>
+            </button>
+            <button id="btnReverse" type="button" disabled class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed" title="反轉所有頁面次序">
+              <i data-lucide="arrow-up-down" class="h-3.5 w-3.5"></i>
+              <span>反轉</span>
+            </button>
+            <button id="btnClearAll" type="button" disabled class="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 disabled:opacity-40 disabled:cursor-not-allowed">
+              <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+              <span id="btnClearText">清空</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Empty Dropzone State -->
+        <div id="emptyDropzone" class="group relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-zinc-300 bg-white px-6 py-16 text-center transition hover:border-indigo-400 hover:bg-indigo-50/30 cursor-pointer">
+          <div class="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 transition group-hover:scale-105 group-hover:bg-indigo-100">
+            <i data-lucide="images" class="h-8 w-8"></i>
+          </div>
+          <h3 class="text-base font-bold text-zinc-900">直接拖拉漫畫圖片到這裡（或網頁任何位置）</h3>
+          <p class="mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500">
+            支援一次多選上載 JPG、PNG、WebP、BMP、GIF，亦支援按 <kbd class="rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-700">Ctrl+V</kbd> 直接貼上剪貼簿圖片。<br>所有處理均在瀏覽器本機完成，圖片不會上傳至任何伺服器。
+          </p>
+          <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button id="btnSelectFiles" type="button" class="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700">
+              <i data-lucide="folder-open" class="h-4 w-4"></i>
+              <span>選擇漫畫圖片</span>
+            </button>
+            <button id="btnLoadDemo" type="button" class="inline-flex items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50">
+              <i data-lucide="wand-2" class="h-4 w-4 text-indigo-600"></i>
+              <span>載入 3 張範例頁試用</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Grid Organizer View -->
+        <div id="gridViewWrap" class="hidden space-y-4">
+          <div class="flex items-center justify-between text-xs text-zinc-500 px-1">
+            <span>拖曳卡片可自由調整次序，或隨時插入、刪除任何一頁</span>
+            <span id="gridCountLabel" class="font-medium text-zinc-700"></span>
+          </div>
+          <div id="pageGrid" class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4"></div>
+
+          <!-- Quick append dropzone bar -->
+          <button id="btnAppendBottom" type="button" class="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-zinc-300 bg-white/80 py-4 text-xs font-semibold text-zinc-600 transition hover:border-indigo-400 hover:bg-indigo-50/40 hover:text-indigo-700">
+            <i data-lucide="plus-circle" class="h-4 w-4"></i>
+            <span>點擊追加更多漫畫頁面，或直接拖拉圖片到此網頁</span>
+          </button>
+        </div>
+
+        <!-- Continuous Strip Preview View -->
+        <div id="previewViewWrap" class="hidden space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-500">
+            <span>即時預覽：首頁摘要方塊 + 對齊闊度的無縫連續效果</span>
+            <div class="flex items-center gap-2">
+              <span>預覽底色：</span>
+              <button id="btnPreviewBgLight" type="button" class="rounded-md border border-zinc-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-zinc-800 shadow-sm">淺灰</button>
+              <button id="btnPreviewBgDark" type="button" class="rounded-md border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[11px] font-medium text-zinc-200">深色</button>
+            </div>
+          </div>
+
+          <div id="previewCanvasFrame" class="rounded-2xl border border-zinc-200 bg-zinc-200/70 p-3 sm:p-6 transition-colors">
+            <div id="continuousStripContainer" class="mx-auto max-w-xl overflow-hidden bg-white shadow-xl ring-1 ring-black/5">
+              <!-- Summary card preview + continuous images injected here -->
+            </div>
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+
+  <!-- Image Lightbox Modal -->
+  <div id="lightboxModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
+    <div class="relative flex max-h-[92vh] max-w-4xl flex-col items-center">
+      <div class="mb-2 flex w-full items-center justify-between gap-4 text-white">
+        <span id="lightboxCaption" class="truncate text-sm font-medium"></span>
+        <button id="btnCloseLightbox" type="button" class="rounded-lg bg-white/15 p-1.5 text-white transition hover:bg-white/25">
+          <i data-lucide="x" class="h-5 w-5"></i>
+        </button>
+      </div>
+      <img id="lightboxImg" src="" alt="原圖預覽" class="max-h-[82vh] max-w-full rounded-lg object-contain shadow-2xl" />
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (() => {
+      // ==================== State ====================
+      const state = {
+        pages: [], // { id, name, type, extLabel, size, width, height, objectUrl, file, rawBytes }
+        viewMode: 'grid', // 'grid' | 'preview'
+        previewDarkBg: false,
+        insertAfterIndex: null,
+        draggedId: null,
+        clearConfirmTimer: null,
+        clearArmed: false,
+        isGenerating: false,
+        summary: {
+          enabled: true,
+          title: '',
+          body: '',
+          theme: 'paper', // 'paper' | 'soft' | 'warm' | 'dark'
+          compactness: 'tight', // 'tight' | 'normal'
+        },
+        settings: {
+          fileName: '漫畫合集',
+          alignWidth: true,
+          widthMode: 'standard', // 'standard' | 'max' | 'min' | 'custom'
+          customWidth: 700,
+          layoutMode: 'single_strip', // 'single_strip' | 'seamless_pages'
+          gapPt: 0,
+        }
+      };
+
+      const STORAGE_KEY = 'manga_pdf_organizer_prefs_v1';
+      const MAX_PDF_PAGE_PT = 14000; // PDF 1.7 safe vertical limit (spec max 14,400 pt)
+
+      // ==================== DOM Elements ====================
+      const el = {
+        globalDropOverlay: document.getElementById('globalDropOverlay'),
+        headerStats: document.getElementById('headerStats'),
+        btnAddTop: document.getElementById('btnAddTop'),
+        btnGeneratePdf: document.getElementById('btnGeneratePdf'),
+        btnGenerateText: document.getElementById('btnGenerateText'),
+        progressBarWrap: document.getElementById('progressBarWrap'),
+        progressBarFill: document.getElementById('progressBarFill'),
+        progressText: document.getElementById('progressText'),
+        fileInput: document.getElementById('fileInput'),
+        insertFileInput: document.getElementById('insertFileInput'),
+
+        summaryEnabled: document.getElementById('summaryEnabled'),
+        summaryFields: document.getElementById('summaryFields'),
+        summaryTitle: document.getElementById('summaryTitle'),
+        summaryBody: document.getElementById('summaryBody'),
+        summaryCharCount: document.getElementById('summaryCharCount'),
+        summaryTheme: document.getElementById('summaryTheme'),
+        summaryCompactness: document.getElementById('summaryCompactness'),
+
+        pdfFileName: document.getElementById('pdfFileName'),
+        alignWidthToggle: document.getElementById('alignWidthToggle'),
+        alignWidthOptions: document.getElementById('alignWidthOptions'),
+        widthMode: document.getElementById('widthMode'),
+        customWidthWrap: document.getElementById('customWidthWrap'),
+        customWidthInput: document.getElementById('customWidthInput'),
+        layoutMode: document.getElementById('layoutMode'),
+        imageGap: document.getElementById('imageGap'),
+        imageGapVal: document.getElementById('imageGapVal'),
+        pdfEstimateInfo: document.getElementById('pdfEstimateInfo'),
+
+        tabGrid: document.getElementById('tabGrid'),
+        tabPreview: document.getElementById('tabPreview'),
+        btnSortName: document.getElementById('btnSortName'),
+        btnReverse: document.getElementById('btnReverse'),
+        btnClearAll: document.getElementById('btnClearAll'),
+        btnClearText: document.getElementById('btnClearText'),
+
+        emptyDropzone: document.getElementById('emptyDropzone'),
+        btnSelectFiles: document.getElementById('btnSelectFiles'),
+        btnLoadDemo: document.getElementById('btnLoadDemo'),
+        gridViewWrap: document.getElementById('gridViewWrap'),
+        gridCountLabel: document.getElementById('gridCountLabel'),
+        pageGrid: document.getElementById('pageGrid'),
+        btnAppendBottom: document.getElementById('btnAppendBottom'),
+
+        previewViewWrap: document.getElementById('previewViewWrap'),
+        previewCanvasFrame: document.getElementById('previewCanvasFrame'),
+        continuousStripContainer: document.getElementById('continuousStripContainer'),
+        btnPreviewBgLight: document.getElementById('btnPreviewBgLight'),
+        btnPreviewBgDark: document.getElementById('btnPreviewBgDark'),
+
+        lightboxModal: document.getElementById('lightboxModal'),
+        lightboxImg: document.getElementById('lightboxImg'),
+        lightboxCaption: document.getElementById('lightboxCaption'),
+        btnCloseLightbox: document.getElementById('btnCloseLightbox'),
+
+        toastContainer: document.getElementById('toastContainer'),
+      };
+
+      // ==================== Helpers ====================
+      function uid() {
+        return 'pg_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+      }
+
+      function formatBytes(bytes) {
+        if (!bytes || bytes <= 0) return '0 B';
+        const units = ['B', 'KB', 'MB', 'GB'];
+        let i = 0;
+        let val = bytes;
+        while (val >= 1024 && i < units.length - 1) {
+          val /= 1024;
+          i++;
+        }
+        return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+      }
+
+      function showToast(message, type = 'info') {
+        const colors = {
+          info: 'bg-zinc-900 text-white',
+          success: 'bg-emerald-600 text-white',
+          error: 'bg-red-600 text-white',
+          warn: 'bg-amber-600 text-white',
+        };
+        const toast = document.createElement('div');
+        toast.className = `toast-enter pointer-events-auto flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-medium shadow-lg ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        el.toastContainer.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => toast.remove(), 260);
+        }, 3200);
+      }
+
+      function savePrefs() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            summary: state.summary,
+            settings: state.settings,
+          }));
+        } catch (_) {}
+      }
+
+      function loadPrefs() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (parsed.summary) Object.assign(state.summary, parsed.summary);
+          if (parsed.settings) Object.assign(state.settings, parsed.settings);
+        } catch (_) {}
+      }
+
+      function detectImageFormat(uint8, mime) {
+        if (uint8.length >= 3 && uint8[0] === 0xFF && uint8[1] === 0xD8 && uint8[2] === 0xFF) {
+          return { format: 'jpg', label: 'JPG 原檔無損' };
+        }
+        if (uint8.length >= 4 && uint8[0] === 0x89 && uint8[1] === 0x50 && uint8[2] === 0x4E && uint8[3] === 0x47) {
+          return { format: 'png', label: 'PNG 原檔無損' };
+        }
+        const m = (mime || '').toLowerCase();
+        if (m.includes('webp')) return { format: 'other', label: 'WEBP → 無損PNG' };
+        if (m.includes('gif')) return { format: 'other', label: 'GIF → 無損PNG' };
+        if (m.includes('bmp')) return { format: 'other', label: 'BMP → 無損PNG' };
+        return { format: 'other', label: '轉無損PNG' };
+      }
+
+      function getImageDimensions(objectUrl) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+          img.onerror = () => reject(new Error('無法讀取圖片尺寸'));
+          img.src = objectUrl;
+        });
+      }
+
+      async function convertToLosslessPngBytes(objectUrl, width, height) {
+        const img = new Image();
+        img.src = objectUrl;
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = () => reject(new Error('圖片解碼失敗'));
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        const buf = await blob.arrayBuffer();
+        return new Uint8Array(buf);
+      }
+
+      // ==================== File Loading ====================
+      async function addFiles(fileList, insertAfterIdx = null) {
+        const files = Array.from(fileList || []).filter(f =>
+          f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(f.name)
+        );
+        if (files.length === 0) {
+          showToast('請選擇圖片檔案（支援 JPG / PNG / WebP / BMP / GIF）', 'warn');
+          return;
+        }
+
+        // Natural sort incoming batch by filename so multi-select stays in order
+        files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+
+        const newItems = [];
+        let skipped = 0;
+
+        for (const file of files) {
+          try {
+            const arrayBuffer = await file.arrayBuffer();
+            const rawBytes = new Uint8Array(arrayBuffer);
+            const objectUrl = URL.createObjectURL(file);
+            const { width, height } = await getImageDimensions(objectUrl);
+            const fmt = detectImageFormat(rawBytes, file.type);
+
+            newItems.push({
+              id: uid(),
+              name: file.name || `image_${Date.now()}.png`,
+              type: file.type,
+              format: fmt.format,
+              extLabel: fmt.label,
+              size: file.size,
+              width,
+              height,
+              objectUrl,
+              rawBytes,
+            });
+          } catch (_) {
+            skipped++;
+          }
+        }
+
+        if (newItems.length > 0) {
+          if (insertAfterIdx !== null && insertAfterIdx >= 0 && insertAfterIdx < state.pages.length) {
+            state.pages.splice(insertAfterIdx + 1, 0, ...newItems);
+          } else {
+            state.pages.push(...newItems);
+          }
+          renderAll();
+          showToast(`已無損加入 ${newItems.length} 張漫畫圖片`, 'success');
+        }
+        if (skipped > 0) {
+          showToast(`有 ${skipped} 個檔案無法解碼為圖片，已略過`, 'warn');
+        }
+      }
+
+      // ==================== Demo Pages Generator (Lossless PNG) ====================
+      async function loadDemoPages() {
+        const demos = [
+          {
+            name: '01_序章_雨夜車站.png',
+            w: 900,
+            h: 1260,
+            bg: '#fafafa',
+            accent: '#312e81',
+            ch: '第一話',
+            title: '雨夜的最後一班電車',
+            bubble1: '「喂，仲趕唔趕得切尾班車？」',
+            bubble2: '「快啲！門就嚟關喇！」',
+          },
+          {
+            name: '02_分鏡_窄幅特寫.png',
+            w: 720,
+            h: 1080,
+            bg: '#f8fafc',
+            accent: '#0f172a',
+            ch: 'P.02（不同原圖闊度 720px）',
+            title: '闊度自動對齊測試頁',
+            bubble1: '這張圖原闊度較窄（720px），',
+            bubble2: '對齊闊度後會與前後頁完美齊邊！',
+          },
+          {
+            name: '03_跨頁_寬幅場景.png',
+            w: 1120,
+            h: 920,
+            bg: '#fefce8',
+            accent: '#92400e',
+            ch: 'P.03（寬幅場景 1120px）',
+            title: '零裁剪完整保留橫幅',
+            bubble1: '橫向寬圖同樣 100% 完整保留，',
+            bubble2: '絕不裁走左右兩邊分鏡。',
+          },
+        ];
+
+        const files = [];
+        for (const d of demos) {
+          const c = document.createElement('canvas');
+          c.width = d.w;
+          c.height = d.h;
+          const ctx = c.getContext('2d');
+
+          // Background
+          ctx.fillStyle = d.bg;
+          ctx.fillRect(0, 0, d.w, d.h);
+
+          // Outer manga frame
+          ctx.strokeStyle = '#18181b';
+          ctx.lineWidth = 6;
+          ctx.strokeRect(24, 24, d.w - 48, d.h - 48);
+
+          // Top panel
+          ctx.fillStyle = d.accent;
+          ctx.fillRect(46, 46, d.w - 92, Math.round(d.h * 0.36));
+
+          // Speed lines in top panel
+          ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+          ctx.lineWidth = 2;
+          for (let i = 0; i < 24; i++) {
+            const x = 46 + ((d.w - 92) / 24) * i;
+            ctx.beginPath();
+            ctx.moveTo(x, 46);
+            ctx.lineTo(x + 25, 46 + Math.round(d.h * 0.36));
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 28px "Noto Sans TC", sans-serif';
+          ctx.fillText(d.ch, 76, 108);
+          ctx.font = 'bold 42px "Noto Sans TC", sans-serif';
+          ctx.fillText(d.title, 76, 174);
+          ctx.font = '24px "Inter", sans-serif';
+          ctx.fillStyle = 'rgba(255,255,255,0.8)';
+          ctx.fillText(`原始解像度：${d.w} × ${d.h} px（無損 PNG）`, 76, 224);
+
+          // Bottom two panels
+          const panelY = 46 + Math.round(d.h * 0.36) + 26;
+          const panelH = d.h - panelY - 46;
+          const halfW = Math.round((d.w - 92 - 22) / 2);
+
+          // Left panel
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(46, panelY, halfW, panelH);
+          ctx.strokeStyle = '#18181b';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(46, panelY, halfW, panelH);
+
+          // Speech bubble 1
+          ctx.beginPath();
+          ctx.roundRect(72, panelY + 56, halfW - 52, 130, 28);
+          ctx.fillStyle = '#f4f4f5';
+          ctx.fill();
+          ctx.strokeStyle = '#27272a';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          ctx.fillStyle = '#18181b';
+          ctx.font = 'bold 24px "Noto Sans TC", sans-serif';
+          ctx.fillText(d.bubble1, 94, panelY + 130);
+
+          // Right panel
+          const rightX = 46 + halfW + 22;
+          ctx.fillStyle = '#f4f4f5';
+          ctx.fillRect(rightX, panelY, halfW, panelH);
+          ctx.strokeStyle = '#18181b';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(rightX, panelY, halfW, panelH);
+
+          // Speech bubble 2
+          ctx.beginPath();
+          ctx.roundRect(rightX + 26, panelY + panelH - 186, halfW - 52, 130, 28);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.strokeStyle = '#27272a';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          ctx.fillStyle = '#18181b';
+          ctx.font = 'bold 24px "Noto Sans TC", sans-serif';
+          ctx.fillText(d.bubble2, rightX + 48, panelY + panelH - 112);
+
+          const blob = await new Promise(resolve => c.toBlob(resolve, 'image/png'));
+          files.push(new File([blob], d.name, { type: 'image/png' }));
+        }
+
+        // Fill sample summary if empty
+        if (!state.summary.title && !state.summary.body) {
+          state.summary.title = '範例漫畫合集 — 第一話摘要';
+          state.summary.body = '這是一個測試用的首頁摘要方塊，會自動出現在生成 PDF 的第一頁最頂部，並緊貼文字高度，不留多餘空白。';
+          el.summaryTitle.value = state.summary.title;
+          el.summaryBody.value = state.summary.body;
+        }
+
+        await addFiles(files);
+      }
+
+      // ==================== Layout Geometry Calculation ====================
+      function hasActiveSummary() {
+        return state.summary.enabled && (state.summary.title.trim().length > 0 || state.summary.body.trim().length > 0);
+      }
+
+      function computeTargetWidthPt() {
+        if (state.pages.length === 0) return 595;
+        const pxToPt = 0.75; // 96dpi px -> 72dpi pt
+        if (!state.settings.alignWidth) {
+          const maxPt = Math.max(...state.pages.map(p => p.width * pxToPt));
+          return Math.min(Math.max(maxPt, 300), 2400);
+        }
+        switch (state.settings.widthMode) {
+          case 'max': {
+            const maxPt = Math.max(...state.pages.map(p => p.width * pxToPt));
+            return Math.min(Math.max(maxPt, 300), 2400);
+          }
+          case 'min': {
+            const minPt = Math.min(...state.pages.map(p => p.width * pxToPt));
+            return Math.min(Math.max(minPt, 240), 2400);
+          }
+          case 'custom': {
+            const val = parseFloat(state.settings.customWidth) || 595;
+            return Math.min(Math.max(val, 200), 3000);
+          }
+          case 'standard':
+          default:
+            return 595;
+        }
+      }
+
+      function computeLayoutPlan(summaryHeightPt = 0) {
+        const targetWidthPt = computeTargetWidthPt();
+        const gapPt = Number(state.settings.gapPt) || 0;
+        const pxToPt = 0.75;
+
+        const items = [];
+        if (summaryHeightPt > 0) {
+          items.push({
+            kind: 'summary',
+            drawWidth: targetWidthPt,
+            drawHeight: summaryHeightPt,
+            x: 0,
+          });
+        }
+
+        for (const page of state.pages) {
+          let drawWidth, drawHeight, x;
+          if (state.settings.alignWidth) {
+            drawWidth = targetWidthPt;
+            drawHeight = targetWidthPt * (page.height / page.width);
+            x = 0;
+          } else {
+            drawWidth = Math.min(page.width * pxToPt, targetWidthPt);
+            drawHeight = drawWidth * (page.height / page.width);
+            x = (targetWidthPt - drawWidth) / 2;
+          }
+          items.push({
+            kind: 'image',
+            page,
+            drawWidth,
+            drawHeight,
+            x,
+          });
+        }
+
+        if (state.settings.layoutMode === 'seamless_pages') {
+          // Put summary + first image on page 1 if both fit, else summary on its own exact-fit tight strip
+          const pagesOut = [];
+          let i = 0;
+          if (items.length >= 2 && items[0].kind === 'summary' && (items[0].drawHeight + gapPt + items[1].drawHeight <= MAX_PDF_PAGE_PT)) {
+            pagesOut.push({
+              width: targetWidthPt,
+              height: items[0].drawHeight + gapPt + items[1].drawHeight,
+              items: [items[0], items[1]],
+            });
+            i = 2;
+          }
+          for (; i < items.length; i++) {
+            pagesOut.push({
+              width: targetWidthPt,
+              height: items[i].drawHeight,
+              items: [items[i]],
+            });
+          }
+          return { targetWidthPt, gapPt, strips: pagesOut };
+        }
+
+        // Single continuous strip mode (auto-split cleanly between images ONLY if exceeding PDF 14,000pt max)
+        const strips = [];
+        let currentItems = [];
+        let currentHeight = 0;
+
+        for (const item of items) {
+          const addedHeight = currentItems.length === 0 ? item.drawHeight : gapPt + item.drawHeight;
+          if (currentItems.length > 0 && currentHeight + addedHeight > MAX_PDF_PAGE_PT) {
+            strips.push({
+              width: targetWidthPt,
+              height: currentHeight,
+              items: currentItems,
+            });
+            currentItems = [item];
+            currentHeight = item.drawHeight;
+          } else {
+            currentItems.push(item);
+            currentHeight += addedHeight;
+          }
+        }
+        if (currentItems.length > 0) {
+          strips.push({
+            width: targetWidthPt,
+            height: currentHeight,
+            items: currentItems,
+          });
+        }
+
+        return { targetWidthPt, gapPt, strips };
+      }
+
+      // ==================== High-DPI Summary Canvas Renderer (Lossless PNG, Tight Height) ====================
+      function wrapTextLines(ctx, text, maxWidth) {
+        const paragraphs = text.replace(/\r\n/g, '\n').split('\n');
+        const lines = [];
+        for (const para of paragraphs) {
+          if (para === '') {
+            lines.push('');
+            continue;
+          }
+          let currentLine = '';
+          const chars = Array.from(para);
+          for (let i = 0; i < chars.length; i++) {
+            const ch = chars[i];
+            const testLine = currentLine + ch;
+            if (ctx.measureText(testLine).width > maxWidth && currentLine.length > 0) {
+              // Avoid awkward break inside an English word if possible
+              const lastSpace = currentLine.lastIndexOf(' ');
+              if (/[A-Za-z0-9]/.test(ch) && lastSpace > 0 && lastSpace >= currentLine.length - 18) {
+                lines.push(currentLine.slice(0, lastSpace));
+                currentLine = currentLine.slice(lastSpace + 1) + ch;
+              } else {
+                lines.push(currentLine);
+                currentLine = ch;
+              }
+            } else {
+              currentLine = testLine;
+            }
+          }
+          if (currentLine.length > 0) {
+            lines.push(currentLine);
+          }
+        }
+        return lines;
+      }
+
+      function getSummaryThemePalette(theme) {
+        switch (theme) {
+          case 'soft':
+            return { bg: '#f4f4f5', border: '#d4d4d8', accent: '#4f46e5', title: '#18181b', body: '#3f3f46', bottomLine: '#d4d4d8' };
+          case 'warm':
+            return { bg: '#fdf8ee', border: '#e7dcc5', accent: '#b45309', title: '#292524', body: '#44403c', bottomLine: '#e7dcc5' };
+          case 'dark':
+            return { bg: '#18181b', border: '#3f3f46', accent: '#818cf8', title: '#fafafa', body: '#d4d4d8', bottomLine: '#27272a' };
+          case 'paper':
+          default:
+            return { bg: '#ffffff', border: '#27272a', accent: '#18181b', title: '#111827', body: '#374151', bottomLine: '#e4e4e7' };
+        }
+      }
+
+      async function renderSummaryCardToPng(targetWidthPt) {
+        if (!hasActiveSummary()) return null;
+
+        const title = state.summary.title.trim();
+        const body = state.summary.body.trim();
+        const palette = getSummaryThemePalette(state.summary.theme);
+        const tight = state.summary.compactness === 'tight';
+
+        // Render at high resolution (3x, capped at 2400px wide) for razor-sharp CJK text
+        const scale = Math.min(3, 2400 / targetWidthPt);
+        const widthPx = Math.round(targetWidthPt * scale);
+
+        const padX = Math.round((tight ? 16 : 24) * scale);
+        const padTop = Math.round((tight ? 12 : 20) * scale);
+        const padBottom = Math.round((tight ? 12 : 20) * scale);
+        const innerInset = Math.round((tight ? 10 : 14) * scale);
+        const contentMaxW = widthPx - (padX + innerInset) * 2;
+
+        const titleFontSize = Math.round((tight ? 14.5 : 16) * scale);
+        const titleLineH = Math.round(titleFontSize * 1.32);
+        const bodyFontSize = Math.round((tight ? 10.5 : 11.5) * scale);
+        const bodyLineH = Math.round(bodyFontSize * 1.48);
+        const titleBodyGap = title && body ? Math.round((tight ? 6 : 9) * scale) : 0;
+
+        const fontStack = '"Noto Sans TC", "PingFang HK", "Hiragino Sans", "Microsoft JhengHei", "Inter", sans-serif';
+
+        // Measure pass
+        const measureCanvas = document.createElement('canvas');
+        const mCtx = measureCanvas.getContext('2d');
+
+        let titleLines = [];
+        if (title) {
+          mCtx.font = `700 ${titleFontSize}px ${fontStack}`;
+          titleLines = wrapTextLines(mCtx, title, contentMaxW);
+        }
+
+        let bodyLines = [];
+        if (body) {
+          mCtx.font = `400 ${bodyFontSize}px ${fontStack}`;
+          bodyLines = wrapTextLines(mCtx, body, contentMaxW);
+        }
+
+        const innerTextH =
+          (titleLines.length * titleLineH) +
+          titleBodyGap +
+          (bodyLines.length * bodyLineH);
+
+        const boxTop = padTop;
+        const boxPadY = Math.round((tight ? 10 : 14) * scale);
+        const boxHeight = innerTextH + boxPadY * 2;
+        const totalHeightPx = boxTop + boxHeight + padBottom;
+
+        // Draw pass
+        const canvas = document.createElement('canvas');
+        canvas.width = widthPx;
+        canvas.height = totalHeightPx;
+        const ctx = canvas.getContext('2d');
+
+        // Outer background
+        ctx.fillStyle = state.summary.theme === 'dark' ? '#18181b' : '#ffffff';
+        ctx.fillRect(0, 0, widthPx, totalHeightPx);
+
+        // Compact Summary Box
+        const boxX = padX;
+        const boxW = widthPx - padX * 2;
+        const radius = Math.round(6 * scale);
+
+        ctx.beginPath();
+        ctx.roundRect(boxX, boxTop, boxW, boxHeight, radius);
+        ctx.fillStyle = palette.bg;
+        ctx.fill();
+        ctx.lineWidth = Math.max(1, Math.round(1.2 * scale));
+        ctx.strokeStyle = palette.border;
+        ctx.stroke();
+
+        // Subtle left accent stripe
+        const stripeW = Math.round(3.5 * scale);
+        ctx.beginPath();
+        ctx.roundRect(boxX, boxTop, stripeW, boxHeight, [radius, 0, 0, radius]);
+        ctx.fillStyle = palette.accent;
+        ctx.fill();
+
+        // Draw text
+        let cursorY = boxTop + boxPadY;
+        const textX = boxX + innerInset;
+        ctx.textBaseline = 'top';
+
+        if (titleLines.length > 0) {
+          ctx.font = `700 ${titleFontSize}px ${fontStack}`;
+          ctx.fillStyle = palette.title;
+          for (const line of titleLines) {
+            ctx.fillText(line, textX, cursorY);
+            cursorY += titleLineH;
+          }
+          cursorY += titleBodyGap;
+        }
+
+        if (bodyLines.length > 0) {
+          ctx.font = `400 ${bodyFontSize}px ${fontStack}`;
+          ctx.fillStyle = palette.body;
+          for (const line of bodyLines) {
+            if (line !== '') {
+              ctx.fillText(line, textX, cursorY);
+            }
+            cursorY += bodyLineH;
+          }
+        }
+
+        // Bottom hairline divider separating summary from first manga image
+        ctx.fillStyle = palette.bottomLine;
+        ctx.fillRect(0, totalHeightPx - Math.max(1, Math.round(scale)), widthPx, Math.max(1, Math.round(scale)));
+
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        const buf = await blob.arrayBuffer();
+        return {
+          pngBytes: new Uint8Array(buf),
+          heightPt: totalHeightPx / scale,
+        };
+      }
+
+      // ==================== Lossless PDF Generator ====================
+      async function generatePdf() {
+        if (state.isGenerating) return;
+        if (state.pages.length === 0) {
+          showToast('請先加入至少一張漫畫圖片', 'warn');
+          return;
+        }
+        if (typeof PDFLib === 'undefined') {
+          showToast('PDF 引擎尚未載入完成，請檢查網絡連線後再試', 'error');
+          return;
+        }
+
+        state.isGenerating = true;
+        el.btnGeneratePdf.disabled = true;
+        el.btnGenerateText.textContent = '生成中...';
+        el.progressBarWrap.classList.remove('hidden');
+        updateProgress(5, '正在準備無損文件...');
+
+        try {
+          const { PDFDocument } = PDFLib;
+          const pdfDoc = await PDFDocument.create();
+
+          const targetWidthPt = computeTargetWidthPt();
+
+          // 1. Render compact summary card if active
+          let summaryRendered = null;
+          if (hasActiveSummary()) {
+            updateProgress(10, '正在繪製首頁摘要方塊...');
+            summaryRendered = await renderSummaryCardToPng(targetWidthPt);
+          }
+
+          const plan = computeLayoutPlan(summaryRendered ? summaryRendered.heightPt : 0);
+
+          // 2. Embed summary image
+          let embeddedSummary = null;
+          if (summaryRendered) {
+            embeddedSummary = await pdfDoc.embedPng(summaryRendered.pngBytes);
+          }
+
+          // 3. Embed all manga images losslessly
+          const embeddedMap = new Map();
+          const total = state.pages.length;
+
+          for (let i = 0; i < total; i++) {
+            const p = state.pages[i];
+            const pct = 15 + Math.round(((i + 1) / total) * 65);
+            updateProgress(pct, `正在無損嵌入第 ${i + 1} / ${total} 頁（${p.name}）...`);
+            // Yield to keep UI responsive
+            await new Promise(r => setTimeout(r, 0));
+
+            let embedded;
+            if (p.format === 'jpg') {
+              embedded = await pdfDoc.embedJpg(p.rawBytes);
+            } else if (p.format === 'png') {
+              embedded = await pdfDoc.embedPng(p.rawBytes);
+            } else {
+              const pngBytes = await convertToLosslessPngBytes(p.objectUrl, p.width, p.height);
+              embedded = await pdfDoc.embedPng(pngBytes);
+            }
+            embeddedMap.set(p.id, embedded);
+          }
+
+          // 4. Assemble continuous seamless pages
+          updateProgress(85, '正在合成連續無分頁版面...');
+          await new Promise(r => setTimeout(r, 0));
+
+          for (const strip of plan.strips) {
+            const page = pdfDoc.addPage([strip.width, strip.height]);
+            let currentTopY = strip.height;
+
+            for (let idx = 0; idx < strip.items.length; idx++) {
+              const item = strip.items[idx];
+              const drawY = currentTopY - item.drawHeight;
+
+              if (item.kind === 'summary' && embeddedSummary) {
+                page.drawImage(embeddedSummary, {
+                  x: item.x,
+                  y: drawY,
+                  width: item.drawWidth,
+                  height: item.drawHeight,
+                });
+              } else if (item.kind === 'image') {
+                const imgObj = embeddedMap.get(item.page.id);
+                if (imgObj) {
+                  page.drawImage(imgObj, {
+                    x: item.x,
+                    y: drawY,
+                    width: item.drawWidth,
+                    height: item.drawHeight,
+                  });
+                }
+              }
+
+              currentTopY = drawY - plan.gapPt;
+            }
+          }
+
+          updateProgress(95, '正在封裝 PDF 檔案...');
+          await new Promise(r => setTimeout(r, 0));
+
+          const pdfBytes = await pdfDoc.save({ useObjectStreams: false });
+          const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+          const url = URL.createObjectURL(blob);
+
+          const safeName = (state.settings.fileName.trim() || '漫畫合集').replace(/[\\/:*?"<>|]/g, '_');
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${safeName}.pdf`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+          updateProgress(100, '完成！已開始下載');
+          showToast(`已成功生成「${safeName}.pdf」（${formatBytes(pdfBytes.byteLength)}，共 ${plan.strips.length} 段無縫長卷）`, 'success');
+        } catch (err) {
+          console.error(err);
+          showToast('生成 PDF 時發生錯誤：' + (err?.message || '未知錯誤'), 'error');
+        } finally {
+          state.isGenerating = false;
+          el.btnGeneratePdf.disabled = state.pages.length === 0;
+          el.btnGenerateText.textContent = '生成連續 PDF';
+          setTimeout(() => {
+            el.progressBarWrap.classList.add('hidden');
+            el.progressBarFill.style.width = '0%';
+          }, 1200);
+        }
+      }
+
+      function updateProgress(percent, text) {
+        el.progressBarFill.style.width = `${percent}%`;
+        el.progressText.textContent = text;
+      }
+
+      // ==================== Rendering UI ====================
+      function renderAll() {
+        const count = state.pages.length;
+        const totalSize = state.pages.reduce((sum, p) => sum + (p.size || 0), 0);
+
+        // Header stats
+        if (count === 0) {
+          el.headerStats.textContent = '尚未載入圖片 ・ 拖放圖片到網頁任何位置即可自動上載';
+        } else {
+          el.headerStats.textContent = `已載入 ${count} 頁 ・ 原始總大小 ${formatBytes(totalSize)} ・ 100% 原畫質無壓縮`;
+        }
+
+        // Buttons enabled state
+        el.btnGeneratePdf.disabled = count === 0 || state.isGenerating;
+        el.btnSortName.disabled = count < 2;
+        el.btnReverse.disabled = count < 2;
+        el.btnClearAll.disabled = count === 0;
+
+        // Summary UI state
+        el.summaryFields.classList.toggle('opacity-50', !state.summary.enabled);
+        el.summaryFields.classList.toggle('pointer-events-none', !state.summary.enabled);
+        el.summaryCharCount.textContent = `${state.summary.body.length} 字`;
+
+        // Width alignment UI state
+        el.alignWidthOptions.classList.toggle('hidden', !state.settings.alignWidth);
+        el.customWidthWrap.classList.toggle('hidden', !state.settings.alignWidth || state.settings.widthMode !== 'custom');
+        el.imageGapVal.textContent = state.settings.gapPt === 0 ? '0 pt（完全無縫）' : `${state.settings.gapPt} pt`;
+
+        // PDF layout estimate
+        if (count === 0) {
+          el.pdfEstimateInfo.textContent = '載入圖片後即時顯示預估輸出尺寸。';
+        } else {
+          const estSummaryH = hasActiveSummary() ? 70 : 0;
+          const plan = computeLayoutPlan(estSummaryH);
+          const totalH = Math.round(plan.strips.reduce((s, st) => s + st.height, 0));
+          const w = Math.round(plan.targetWidthPt);
+          if (state.settings.layoutMode === 'single_strip') {
+            if (plan.strips.length === 1) {
+              el.pdfEstimateInfo.textContent = `預估輸出：1 頁連續無分頁長卷（闊 ${w} pt × 高約 ${totalH.toLocaleString()} pt）`;
+            } else {
+              el.pdfEstimateInfo.textContent = `預估輸出：${plan.strips.length} 段無縫長卷（闊 ${w} pt；因總高逾 14,000 pt 自動於圖片之間分段，零裁剪）`;
+            }
+          } else {
+            el.pdfEstimateInfo.textContent = `預估輸出：${plan.strips.length} 頁零邊距貼合版面（統一闊度 ${w} pt）`;
+          }
+        }
+
+        // View visibility
+        const isEmpty = count === 0;
+        el.emptyDropzone.classList.toggle('hidden', !isEmpty);
+        el.gridViewWrap.classList.toggle('hidden', isEmpty || state.viewMode !== 'grid');
+        el.previewViewWrap.classList.toggle('hidden', isEmpty || state.viewMode !== 'preview');
+
+        // Tab styling
+        if (state.viewMode === 'grid') {
+          el.tabGrid.className = 'inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-zinc-900 shadow-sm transition';
+          el.tabPreview.className = 'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:text-zinc-900';
+        } else {
+          el.tabGrid.className = 'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:text-zinc-900';
+          el.tabPreview.className = 'inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-zinc-900 shadow-sm transition';
+        }
+
+        if (!isEmpty) {
+          if (state.viewMode === 'grid') {
+            renderGrid();
+          } else {
+            renderContinuousPreview();
+          }
+        }
+
+        lucide.createIcons();
+      }
+
+      function renderGrid() {
+        el.gridCountLabel.textContent = `共 ${state.pages.length} 頁`;
+        el.pageGrid.innerHTML = '';
+
+        state.pages.forEach((page, index) => {
+          const card = document.createElement('div');
+          card.className = 'page-card group relative flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm transition hover:border-indigo-300 hover:shadow-md';
+          card.draggable = true;
+          card.dataset.id = page.id;
+
+          card.innerHTML = `
+            <div class="relative aspect-[3/4] w-full bg-zinc-100 overflow-hidden flex items-center justify-center p-1.5 cursor-grab active:cursor-grabbing">
+              <img src="${page.objectUrl}" alt="${escapeHtml(page.name)}" class="max-h-full max-w-full object-contain rounded shadow-xs pointer-events-none select-none" loading="lazy" />
+              <span class="absolute left-2 top-2 rounded-lg bg-zinc-900/80 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-xs">#${index + 1}</span>
+              <span class="absolute right-2 top-2 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 shadow-xs ring-1 ring-black/5">${page.extLabel}</span>
+              <button type="button" data-action="zoom" class="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900/75 text-white opacity-0 transition group-hover:opacity-100 hover:bg-zinc-900" title="檢視原圖">
+                <i data-lucide="zoom-in" class="h-3.5 w-3.5"></i>
+              </button>
+            </div>
+            <div class="flex flex-1 flex-col justify-between p-2.5">
+              <div>
+                <p class="truncate text-xs font-semibold text-zinc-800" title="${escapeHtml(page.name)}">${escapeHtml(page.name)}</p>
+                <p class="mt-0.5 text-[11px] text-zinc-500">${page.width} × ${page.height} px · ${formatBytes(page.size)}</p>
+              </div>
+              <div class="mt-2.5 flex items-center justify-between gap-1 border-t border-zinc-100 pt-2">
+                <div class="flex items-center gap-1">
+                  <button type="button" data-action="up" ${index === 0 ? 'disabled' : ''} class="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition hover:bg-zinc-100 disabled:opacity-30 disabled:cursor-not-allowed" title="向前移一頁">
+                    <i data-lucide="chevron-left" class="h-3.5 w-3.5"></i>
+                  </button>
+                  <button type="button" data-action="down" ${index === state.pages.length - 1 ? 'disabled' : ''} class="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition hover:bg-zinc-100 disabled:opacity-30 disabled:cursor-not-allowed" title="向後移一頁">
+                    <i data-lucide="chevron-right" class="h-3.5 w-3.5"></i>
+                  </button>
+                  <button type="button" data-action="insert" class="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-200 text-indigo-600 transition hover:bg-indigo-50" title="在此頁後插入圖片">
+                    <i data-lucide="plus" class="h-3.5 w-3.5"></i>
+                  </button>
+                </div>
+                <button type="button" data-action="delete" class="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-red-50 hover:text-red-600" title="刪除此頁">
+                  <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+                </button>
+              </div>
+            </div>
+          `;
+
+          // Drag-and-drop reorder events
+          card.addEventListener('dragstart', (e) => {
+            state.draggedId = page.id;
+            card.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', page.id);
+          });
+          card.addEventListener('dragend', () => {
+            state.draggedId = null;
+            card.classList.remove('dragging');
+            document.querySelectorAll('.page-card.drag-over').forEach(c => c.classList.remove('drag-over'));
+          });
+          card.addEventListener('dragover', (e) => {
+            if (!state.draggedId || state.draggedId === page.id) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            card.classList.add('drag-over');
+          });
+          card.addEventListener('dragleave', () => {
+            card.classList.remove('drag-over');
+          });
+          card.addEventListener('drop', (e) => {
+            if (!state.draggedId || state.draggedId === page.id) return;
+            e.preventDefault();
+            e.stopPropagation();
+            card.classList.remove('drag-over');
+            const fromIdx = state.pages.findIndex(p => p.id === state.draggedId);
+            const toIdx = state.pages.findIndex(p => p.id === page.id);
+            if (fromIdx !== -1 && toIdx !== -1) {
+              const [moved] = state.pages.splice(fromIdx, 1);
+              state.pages.splice(toIdx, 0, moved);
+              renderAll();
+            }
+          });
+
+          // Button actions
+          card.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-action]');
+            if (!btn) return;
+            const action = btn.dataset.action;
+            if (action === 'up' && index > 0) {
+              [state.pages[index - 1], state.pages[index]] = [state.pages[index], state.pages[index - 1]];
+              renderAll();
+            } else if (action === 'down' && index < state.pages.length - 1) {
+              [state.pages[index + 1], state.pages[index]] = [state.pages[index], state.pages[index + 1]];
+              renderAll();
+            } else if (action === 'insert') {
+              state.insertAfterIndex = index;
+              el.insertFileInput.value = '';
+              el.insertFileInput.click();
+            } else if (action === 'delete') {
+              URL.revokeObjectURL(page.objectUrl);
+              state.pages.splice(index, 1);
+              renderAll();
+              showToast(`已移除第 ${index + 1} 頁`, 'info');
+            } else if (action === 'zoom') {
+              openLightbox(page, index);
+            }
+          });
+
+          el.pageGrid.appendChild(card);
+        });
+      }
+
+      function renderContinuousPreview() {
+        const container = el.continuousStripContainer;
+        container.innerHTML = '';
+
+        // Preview background frame
+        if (state.previewDarkBg) {
+          el.previewCanvasFrame.className = 'rounded-2xl border border-zinc-800 bg-zinc-900 p-3 sm:p-6 transition-colors';
+        } else {
+          el.previewCanvasFrame.className = 'rounded-2xl border border-zinc-200 bg-zinc-200/70 p-3 sm:p-6 transition-colors';
+        }
+
+        const gapPx = Number(state.settings.gapPt) || 0;
+
+        // 1. Compact Summary Preview Card at the very top
+        if (hasActiveSummary()) {
+          const palette = getSummaryThemePalette(state.summary.theme);
+          const tight = state.summary.compactness === 'tight';
+          const wrap = document.createElement('div');
+          wrap.style.backgroundColor = state.summary.theme === 'dark' ? '#18181b' : '#ffffff';
+          wrap.style.padding = tight ? '12px 16px' : '20px 24px';
+          wrap.style.borderBottom = `1px solid ${palette.bottomLine}`;
+          wrap.style.marginBottom = `${gapPx}px`;
+
+          const box = document.createElement('div');
+          box.style.backgroundColor = palette.bg;
+          box.style.border = `1px solid ${palette.border}`;
+          box.style.borderLeft = `4px solid ${palette.accent}`;
+          box.style.borderRadius = '6px';
+          box.style.padding = tight ? '10px 12px' : '14px 16px';
+
+          if (state.summary.title.trim()) {
+            const h = document.createElement('div');
+            h.textContent = state.summary.title.trim();
+            h.style.color = palette.title;
+            h.style.fontWeight = '700';
+            h.style.fontSize = tight ? '15px' : '17px';
+            h.style.lineHeight = '1.35';
+            if (state.summary.body.trim()) h.style.marginBottom = tight ? '5px' : '8px';
+            box.appendChild(h);
+          }
+
+          if (state.summary.body.trim()) {
+            const p = document.createElement('div');
+            p.textContent = state.summary.body.trim();
+            p.style.color = palette.body;
+            p.style.fontSize = tight ? '12px' : '13px';
+            p.style.lineHeight = '1.5';
+            p.style.whiteSpace = 'pre-wrap';
+            p.style.wordBreak = 'break-word';
+            box.appendChild(p);
+          }
+
+          wrap.appendChild(box);
+          container.appendChild(wrap);
+        }
+
+        // 2. Continuous aligned manga images
+        const maxOrigW = Math.max(...state.pages.map(p => p.width));
+        state.pages.forEach((page, idx) => {
+          const imgWrap = document.createElement('div');
+          imgWrap.className = 'w-full flex justify-center bg-white';
+          if (idx < state.pages.length - 1 && gapPx > 0) {
+            imgWrap.style.marginBottom = `${gapPx}px`;
+          }
+          const img = document.createElement('img');
+          img.src = page.objectUrl;
+          img.alt = page.name;
+          img.className = 'block h-auto';
+          if (state.settings.alignWidth) {
+            img.style.width = '100%';
+          } else {
+            const pct = Math.max(10, Math.min(100, (page.width / maxOrigW) * 100));
+            img.style.width = `${pct}%`;
+          }
+          imgWrap.appendChild(img);
+          container.appendChild(imgWrap);
+        });
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function openLightbox(page, index) {
+        el.lightboxImg.src = page.objectUrl;
+        el.lightboxCaption.textContent = `#${index + 1} ${page.name} (${page.width} × ${page.height} px · ${formatBytes(page.size)})`;
+        el.lightboxModal.classList.remove('hidden');
+        el.lightboxModal.classList.add('flex');
+      }
+
+      function closeLightbox() {
+        el.lightboxModal.classList.add('hidden');
+        el.lightboxModal.classList.remove('flex');
+        el.lightboxImg.src = '';
+      }
+
+      // ==================== Event Listeners ====================
+      // File pickers
+      el.btnAddTop.addEventListener('click', () => {
+        el.fileInput.value = '';
+        el.fileInput.click();
+      });
+      el.btnSelectFiles.addEventListener('click', (e) => {
+        e.stopPropagation();
+        el.fileInput.value = '';
+        el.fileInput.click();
+      });
+      el.emptyDropzone.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        el.fileInput.value = '';
+        el.fileInput.click();
+      });
+      el.btnAppendBottom.addEventListener('click', () => {
+        el.fileInput.value = '';
+        el.fileInput.click();
+      });
+      el.btnLoadDemo.addEventListener('click', (e) => {
+        e.stopPropagation();
+        loadDemoPages();
+      });
+
+      el.fileInput.addEventListener('change', (e) => {
+        if (e.target.files?.length) addFiles(e.target.files);
+      });
+      el.insertFileInput.addEventListener('change', (e) => {
+        if (e.target.files?.length) {
+          addFiles(e.target.files, state.insertAfterIndex);
+          state.insertAfterIndex = null;
+        }
+      });
+
+      // Global Drag & Drop anywhere on the page
+      let dragCounter = 0;
+      function isFileDrag(e) {
+        if (state.draggedId) return false;
+        const types = e.dataTransfer?.types;
+        if (!types) return false;
+        return Array.from(types).includes('Files');
+      }
+
+      window.addEventListener('dragenter', (e) => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        dragCounter++;
+        el.globalDropOverlay.classList.remove('hidden');
+        el.globalDropOverlay.classList.add('flex');
+      });
+
+      window.addEventListener('dragover', (e) => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      });
+
+      window.addEventListener('dragleave', (e) => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        dragCounter = Math.max(0, dragCounter - 1);
+        if (dragCounter === 0) {
+          el.globalDropOverlay.classList.add('hidden');
+          el.globalDropOverlay.classList.remove('flex');
+        }
+      });
+
+      window.addEventListener('drop', (e) => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        dragCounter = 0;
+        el.globalDropOverlay.classList.add('hidden');
+        el.globalDropOverlay.classList.remove('flex');
+        if (e.dataTransfer?.files?.length) {
+          addFiles(e.dataTransfer.files);
+        }
+      });
+
+      // Paste from clipboard
+      window.addEventListener('paste', (e) => {
+        const items = e.clipboardData?.items;
+        if (!items) return;
+        const imgFiles = [];
+        for (const item of items) {
+          if (item.type.startsWith('image/')) {
+            const f = item.getAsFile();
+            if (f) imgFiles.push(f);
+          }
+        }
+        if (imgFiles.length > 0) {
+          addFiles(imgFiles);
+        }
+      });
+
+      // Summary inputs
+      el.summaryEnabled.addEventListener('change', () => {
+        state.summary.enabled = el.summaryEnabled.checked;
+        savePrefs();
+        renderAll();
+      });
+      el.summaryTitle.addEventListener('input', () => {
+        state.summary.title = el.summaryTitle.value;
+        savePrefs();
+        if (state.viewMode === 'preview') renderContinuousPreview();
+        renderAllEstimateOnly();
+      });
+      el.summaryBody.addEventListener('input', () => {
+        state.summary.body = el.summaryBody.value;
+        el.summaryCharCount.textContent = `${state.summary.body.length} 字`;
+        savePrefs();
+        if (state.viewMode === 'preview') renderContinuousPreview();
+        renderAllEstimateOnly();
+      });
+      el.summaryTheme.addEventListener('change', () => {
+        state.summary.theme = el.summaryTheme.value;
+        savePrefs();
+        if (state.viewMode === 'preview') renderContinuousPreview();
+      });
+      el.summaryCompactness.addEventListener('change', () => {
+        state.summary.compactness = el.summaryCompactness.value;
+        savePrefs();
+        if (state.viewMode === 'preview') renderContinuousPreview();
+      });
+
+      function renderAllEstimateOnly() {
+        if (state.pages.length === 0) return;
+        const estSummaryH = hasActiveSummary() ? 70 : 0;
+        const plan = computeLayoutPlan(estSummaryH);
+        const totalH = Math.round(plan.strips.reduce((s, st) => s + st.height, 0));
+        const w = Math.round(plan.targetWidthPt);
+        if (state.settings.layoutMode === 'single_strip') {
+          el.pdfEstimateInfo.textContent = plan.strips.length === 1
+            ? `預估輸出：1 頁連續無分頁長卷（闊 ${w} pt × 高約 ${totalH.toLocaleString()} pt）`
+            : `預估輸出：${plan.strips.length} 段無縫長卷（闊 ${w} pt；因總高逾 14,000 pt 自動於圖片之間分段，零裁剪）`;
+        } else {
+          el.pdfEstimateInfo.textContent = `預估輸出：${plan.strips.length} 頁零邊距貼合版面（統一闊度 ${w} pt）`;
+        }
+      }
+
+      // Layout settings
+      el.pdfFileName.addEventListener('input', () => {
+        state.settings.fileName = el.pdfFileName.value;
+        savePrefs();
+      });
+      el.alignWidthToggle.addEventListener('change', () => {
+        state.settings.alignWidth = el.alignWidthToggle.checked;
+        savePrefs();
+        renderAll();
+      });
+      el.widthMode.addEventListener('change', () => {
+        state.settings.widthMode = el.widthMode.value;
+        savePrefs();
+        renderAll();
+      });
+      el.customWidthInput.addEventListener('input', () => {
+        state.settings.customWidth = parseFloat(el.customWidthInput.value) || 595;
+        savePrefs();
+        renderAllEstimateOnly();
+      });
+      el.layoutMode.addEventListener('change', () => {
+        state.settings.layoutMode = el.layoutMode.value;
+        savePrefs();
+        renderAll();
+      });
+      el.imageGap.addEventListener('input', () => {
+        state.settings.gapPt = Number(el.imageGap.value) || 0;
+        savePrefs();
+        renderAll();
+      });
+
+      // Tabs & Preview bg
+      el.tabGrid.addEventListener('click', () => {
+        state.viewMode = 'grid';
+        renderAll();
+      });
+      el.tabPreview.addEventListener('click', () => {
+        state.viewMode = 'preview';
+        renderAll();
+      });
+      el.btnPreviewBgLight.addEventListener('click', () => {
+        state.previewDarkBg = false;
+        renderContinuousPreview();
+      });
+      el.btnPreviewBgDark.addEventListener('click', () => {
+        state.previewDarkBg = true;
+        renderContinuousPreview();
+      });
+
+      // Sort / Reverse / Clear
+      el.btnSortName.addEventListener('click', () => {
+        state.pages.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+        renderAll();
+        showToast('已按檔名數字次序重新排列', 'info');
+      });
+
+      el.btnReverse.addEventListener('click', () => {
+        state.pages.reverse();
+        renderAll();
+        showToast('已反轉頁面次序', 'info');
+      });
+
+      el.btnClearAll.addEventListener('click', () => {
+        if (!state.clearArmed) {
+          state.clearArmed = true;
+          el.btnClearText.textContent = '再按確認清空';
+          el.btnClearAll.classList.add('bg-red-600', 'text-white', 'border-red-600');
+          el.btnClearAll.classList.remove('bg-white', 'text-red-600');
+          clearTimeout(state.clearConfirmTimer);
+          state.clearConfirmTimer = setTimeout(() => {
+            resetClearButton();
+          }, 3000);
+        } else {
+          state.pages.forEach(p => URL.revokeObjectURL(p.objectUrl));
+          state.pages = [];
+          resetClearButton();
+          renderAll();
+          showToast('已清空所有漫畫頁面', 'info');
+        }
+      });
+
+      function resetClearButton() {
+        state.clearArmed = false;
+        clearTimeout(state.clearConfirmTimer);
+        el.btnClearText.textContent = '清空';
+        el.btnClearAll.classList.remove('bg-red-600', 'text-white', 'border-red-600');
+        el.btnClearAll.classList.add('bg-white', 'text-red-600');
+      }
+
+      // Generate PDF
+      el.btnGeneratePdf.addEventListener('click', generatePdf);
+
+      // Lightbox close
+      el.btnCloseLightbox.addEventListener('click', closeLightbox);
+      el.lightboxModal.addEventListener('click', (e) => {
+        if (e.target === el.lightboxModal) closeLightbox();
+      });
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeLightbox();
+      });
+
+      // ==================== Init ====================
+      function init() {
+        loadPrefs();
+        el.summaryEnabled.checked = state.summary.enabled;
+        el.summaryTitle.value = state.summary.title;
+        el.summaryBody.value = state.summary.body;
+        el.summaryTheme.value = state.summary.theme;
+        el.summaryCompactness.value = state.summary.compactness;
+
+        el.pdfFileName.value = state.settings.fileName;
+        el.alignWidthToggle.checked = state.settings.alignWidth;
+        el.widthMode.value = state.settings.widthMode;
+        el.customWidthInput.value = state.settings.customWidth;
+        el.layoutMode.value = state.settings.layoutMode;
+        el.imageGap.value = state.settings.gapPt;
+
+        renderAll();
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
